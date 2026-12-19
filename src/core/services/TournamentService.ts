@@ -1,5 +1,5 @@
-import { Player } from '@/core/entities/player';
-import { DraftService } from './DraftService';
+import type { Player } from '../entities/player';
+import { DraftService } from './DraftService.ts';
 
 export interface BolaoTeam {
   id: string;          // "team-0", "team-1", ...

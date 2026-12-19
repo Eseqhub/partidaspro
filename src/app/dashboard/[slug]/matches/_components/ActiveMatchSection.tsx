@@ -1,3 +1,4 @@
+import { modeInfo } from '@/core/services/gameModes';
 import React from 'react';
 import { Player } from '@/core/entities/player';
 import { DraftResult } from '@/core/services/DraftService';
@@ -24,6 +25,8 @@ interface Props {
   matchRepo: any;
   toggleTimer: () => void;
   setScore: (s: { home: number; away: number }) => void;
+  /** Mudança de placar com as regras do modo (fim pelo placar, vira). */
+  applyScoreChange?: (s: { home: number; away: number }) => void;
   setTimer: (t: number) => void;
   setStartTime: (t: number | null) => void;
   setAccumulatedTime: (t: number) => void;
@@ -84,7 +87,7 @@ interface Props {
 
 export function ActiveMatchSection({
   score, config, setConfig, timer, status, matchId, matchRepo,
-  toggleTimer, setScore, setTimer, setStartTime, setAccumulatedTime, setStatus,
+  toggleTimer, setScore, applyScoreChange, setTimer, setStartTime, setAccumulatedTime, setStatus,
   activeTab, setActiveTab, tabs, teamsQueue,
   draftResult, matchType, homeFormation, awayFormation, events, comments, currentUserName, handleAddComment, slug,
   allPlayers, selectedPlayerIds, togglePlayerAttendance, setIsAddModalOpen,
@@ -115,7 +118,7 @@ export function ActiveMatchSection({
           campo:        config.tipo_campo || config.sport_type,
           gameMode:     config.game_mode,
           location:     config.location,
-          rotationRule: config.rotation_rule,
+          rotationRule: modeInfo(config.game_mode).choosesRotation ? config.rotation_rule : undefined,
         }}
         onToggleTimer={toggleTimer}
         onStopMatch={async () => {
@@ -128,8 +131,11 @@ export function ActiveMatchSection({
         onUpdateConfig={updates => {
           if (updates.homeScore !== undefined || updates.awayScore !== undefined) {
             const ns = { home: updates.homeScore ?? score.home, away: updates.awayScore ?? score.away };
-            setScore(ns);
-            if (matchId) matchRepo.update(matchId, { home_score: ns.home, away_score: ns.away });
+            if (applyScoreChange) applyScoreChange(ns);
+            else {
+              setScore(ns);
+              if (matchId) matchRepo.update(matchId, { home_score: ns.home, away_score: ns.away });
+            }
           } else {
             setConfig((prev: any) => ({ ...prev, ...updates }));
           }

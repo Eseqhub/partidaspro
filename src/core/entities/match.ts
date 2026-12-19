@@ -1,6 +1,6 @@
 export type MatchStatus = 'Agendada' | 'Em curso' | 'Pausada' | 'Finalizada';
 
-export type GameMode = 'Rachão' | 'Bolão' | 'Revezamento' | 'Dois ou Dez' | 'Vira-Acaba' | 'Dez ou 2 Gols';
+export type GameMode = 'Rachão' | 'Bolão' | 'Revezamento' | 'Dois ou Dez' | 'Vira-Acaba' | 'Desafio Progressivo' | 'Dez ou 2 Gols';
 export type SportType = 'Futsal' | 'Society' | 'Campo';
 export type MatchType = 'rachao' | 'desafio' | 'manual';
 export type ChallengeStatus = 'pendente' | 'aceito' | 'recusado';

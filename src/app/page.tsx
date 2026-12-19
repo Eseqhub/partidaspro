@@ -1,336 +1,359 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import type { Player } from '@/core/entities/player';
+import { draftTeams, isGoalkeeper, primaryPosition, seededRng, skillOf } from '@/core/services/teamDraft';
+import './landing.css';
 
-const neon  = '#ccff00';
-const blue  = '#00b4ff';
-const gold  = '#d4a017';
-const red   = '#ef4444';
-const green = '#22c55e';
-const dark  = '#020810';
-
-const FEATURES = [
-  { icon: '⚡', color: neon, title: 'Sorteio Inteligente', desc: 'Times equilibrados automaticamente com base no nível e nas características dos atletas. Menos discussão, mais jogo.' },
-  { icon: '📋', color: blue, title: 'Chamada Digital', desc: 'Envie um único link e deixe cada atleta confirmar presença. O elenco fica pronto antes da bola rolar.' },
-  { icon: '⚽', color: neon, title: 'Placar ao Vivo', desc: 'Cronômetro, gols e lances sincronizados em tempo real. Compartilhe a partida e deixe todo mundo acompanhar.' },
-  { icon: '📊', color: blue, title: 'Estatísticas', desc: 'Gols, assistências, vitórias, derrotas e craques. A história de cada jogador é construída partida após partida.' },
-  { icon: '💰', color: gold, title: 'Rateio & Financeiro', desc: 'Organize a caixinha, mensalidades e despesas do clube. Tenha tudo registrado sem planilha ou calculadora.' },
-  { icon: '🏆', color: gold, title: 'Histórico de Partidas', desc: 'Súmula, placares, craques e resultados ficam salvos. Sua pelada ganha memória e ranking de verdade.' },
-  { icon: '👥', color: green, title: 'Gestão de Atletas', desc: 'Cadastre jogadores, posições, nível, foto e contatos. Convide novos atletas pelo link do seu clube.' },
-  { icon: '📜', color: '#b45309', title: 'Regras do Clube', desc: 'Defina as regras da pelada e deixe tudo claro para os atletas. Cada clube joga do seu jeito.' },
+// ── Elenco de exemplo (fictício) ─────────────────────────────────────────────
+const ROSTER: [string, string, number][] = [
+  ['Paredão', 'G', 7], ['Gato', 'G', 6], ['Muralha', 'G', 6],
+  ['Xerife', 'ZAG', 7], ['Torre', 'ZAG', 6], ['Bigode', 'ZAG', 5],
+  ['Maestro', 'MC', 9], ['Formiga', 'VOL', 6], ['Régua', 'MC', 7], ['Pipoca', 'VOL', 5],
+  ['Goleador', 'CA', 9], ['Raio', 'PE', 8], ['Canhão', 'CA', 7], ['Veneno', 'PD', 6], ['Tanque', 'CA', 5],
 ];
 
-const PROBLEMS = [
-  { emoji: '😤', text: 'Ficar contando quem confirmou no grupo do WhatsApp' },
-  { emoji: '⚖️', text: 'Sortear times no improviso e ouvir reclamação de desequilíbrio' },
-  { emoji: '💸', text: 'Cobrar a caixinha e tentar lembrar quem já pagou' },
-  { emoji: '📵', text: 'Apitar, jogar e ainda responder “quanto está o jogo?”' },
-  { emoji: '🤔', text: 'Perder o histórico e não saber quem está voando na temporada' },
+const PLAYERS: Player[] = ROSTER.map(([name, pos, skill], i) => ({
+  id: `demo-${i}`,
+  group_id: 'demo',
+  name,
+  rating: skill / 2,
+  skill_level: skill,
+  posicao_principal: pos,
+  positions: [pos as Player['positions'][number]],
+  status: 'Ativo',
+  is_mensalista: false,
+}));
+
+const TEAM_NAMES = ['Colete', 'Sem colete', 'De fora'];
+
+function draw(rng: () => number) {
+  const { teams } = draftTeams(PLAYERS, { playersPerTeam: 5, mode: 'rachao', rng, attempts: 30 });
+  // goleiro primeiro, depois por nível
+  return teams.map(t => [...t].sort((a, b) => Number(isGoalkeeper(b)) - Number(isGoalkeeper(a)) || skillOf(b) - skillOf(a)));
+}
+
+const INITIAL = draw(seededRng(11));
+
+function avg(team: Player[]) {
+  const v = team.reduce((s, p) => s + skillOf(p), 0) / Math.max(1, team.length);
+  return v.toFixed(1).replace('.', ',');
+}
+
+// ── Ícones desenhados ────────────────────────────────────────────────────────
+const Arrow = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4 12h15M13 6l6 6-6 6" />
+  </svg>
+);
+const Shuffle = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3 7h3.5c2 0 3.2 1 4.3 2.6l2.4 4.8c1.1 1.6 2.3 2.6 4.3 2.6H21M17.5 13.5 21 17l-3.5 3.5M3 17h3.5c1.3 0 2.2-.4 3-1.1M14.5 8.1c.8-.7 1.7-1.1 3-1.1H21M17.5 3.5 21 7l-3.5 3.5" />
+  </svg>
+);
+const Swap = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" />
+  </svg>
+);
+
+// ── Peças ────────────────────────────────────────────────────────────────────
+function PlayerRow({ p, goals = 0 }: { p: Player; goals?: number }) {
+  const gk = isGoalkeeper(p);
+  return (
+    <li className="lp-p">
+      <span className={`pos${gk ? ' gk' : ''}`}>{primaryPosition(p)}</span>
+      <span>
+        {p.name}
+        {Array.from({ length: goals }).map((_, i) => <i key={i} className="goal" role="img" aria-label="gol" />)}
+      </span>
+      <span className="lvl">{skillOf(p)}</span>
+    </li>
+  );
+}
+
+function LiveMatch() {
+  const [secs, setSecs] = useState(18 * 60 + 42);
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const id = window.setInterval(() => setSecs(s => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const clock = `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
+  const [home, away, next] = INITIAL;
+  // gols do exemplo: índice do jogador → quantidade
+  const homeGoals: Record<number, number> = { 1: 2, 2: 1 };
+  const awayGoals: Record<number, number> = { 1: 1, 3: 1 };
+
+  return (
+    <figure className="lp-match" aria-label="Exemplo de partida ao vivo no Partidas Pro">
+      <div className="lp-match-top">
+        <span className="lp-live"><i aria-hidden="true" />AO VIVO · 3º JOGO</span>
+        <span className="lp-clock" aria-label={`Tempo de jogo ${clock}`}>{clock}</span>
+      </div>
+      <div className="lp-scoreline">
+        <span className="lp-team-name">{TEAM_NAMES[0]}</span>
+        <span className="lp-score" aria-label="3 a 2">
+          <span className="lead">3</span><span>×</span><span>2</span>
+        </span>
+        <span className="lp-team-name right">{TEAM_NAMES[1]}</span>
+      </div>
+      <div className="lp-rosters">
+        <ul>{home.map((p, i) => <PlayerRow key={p.id} p={p} goals={homeGoals[i]} />)}</ul>
+        <ul>{away.map((p, i) => <PlayerRow key={p.id} p={p} goals={awayGoals[i]} />)}</ul>
+      </div>
+      <div className="lp-balance">
+        <div>nível médio <b>{avg(home)}</b></div>
+        <div>nível médio <b>{avg(away)}</b></div>
+      </div>
+      <div className="lp-next">
+        <span>Próximo:</span>
+        <strong>{TEAM_NAMES[2]}</strong>
+        <span>{next.map(p => p.name).join(', ')}</span>
+      </div>
+    </figure>
+  );
+}
+
+function DrawDemo() {
+  const [teams, setTeams] = useState(INITIAL);
+  const [shuffling, setShuffling] = useState(false);
+  const [round, setRound] = useState(1);
+
+  const reshuffle = () => {
+    if (shuffling) return;
+    setShuffling(true);
+    window.setTimeout(() => {
+      setTeams(draw(Math.random));
+      setRound(r => r + 1);
+      setShuffling(false);
+    }, 260);
+  };
+
+  return (
+    <>
+      <div className={`lp-draw${shuffling ? ' is-shuffling' : ''}`} aria-live="polite" aria-label={`Sorteio de exemplo número ${round}`}>
+        {teams.map((t, i) => (
+          <div key={i}>
+            <h3><span>{TEAM_NAMES[i]}</span><span className="lp-tag">{t.length} jogadores</span></h3>
+            <ul>{t.map(p => <PlayerRow key={p.id} p={p} />)}</ul>
+            <div className="lp-draw-foot"><span>nível médio</span><b>{avg(t)}</b></div>
+          </div>
+        ))}
+      </div>
+      <div className="lp-draw-bar">
+        <ul className="lp-notes">
+          <li>Um goleiro em cada time</li>
+          <li>Defesa, meio e ataque divididos</li>
+          <li>Os craques não caem juntos</li>
+        </ul>
+        <button type="button" className="lp-btn lp-btn-ghost lp-btn-small" onClick={reshuffle} disabled={shuffling}>
+          <Shuffle /> Sortear de novo
+        </button>
+      </div>
+      <p className="lp-tag lp-sample">Elenco fictício · sorteio feito pelo mesmo motor do app</p>
+    </>
+  );
+}
+
+const SWAPS: [string, React.ReactNode][] = [
+  ['Contar no grupo quem confirmou', <><b>Chamada por link.</b> Cada um confirma, a lista fecha sozinha em ordem de chegada.</>],
+  ['Sortear no improviso e ouvir reclamação', <><b>Sorteio por nível, posição e goleiro.</b> Os dois lados entram parelhos.</>],
+  ['Discutir quem sai depois de cada jogo', <><b>Fila com regra.</b> Ganhador fica, jogou dois sai ou desafio de gols. O app chama o próximo.</>],
+  ['Parar o jogo para responder “quanto tá?”', <><b>Placar ao vivo num link.</b> Quem está de fora acompanha pelo celular.</>],
+  ['Lembrar de cabeça quem pagou a caixinha', <><b>Caixinha e mensalidades anotadas.</b> Entradas, saídas e o que está pendente.</>],
+  ['Esquecer quem fez gol na temporada', <><b>Artilharia e tabela automáticas.</b> Cada partida entra na conta.</>],
 ];
 
-const STEPS = [
-  { n: '01', color: neon, title: 'Crie seu clube', desc: 'Cadastre o clube em poucos minutos e gere seu link exclusivo para convidar os atletas.' },
-  { n: '02', color: blue, title: 'Monte a partida', desc: 'Escolha modalidade, horário e regras. Faça a chamada e deixe o sistema preparar o jogo.' },
-  { n: '03', color: gold, title: 'Jogue. O resto é automático.', desc: 'Times, placar, súmula, estatísticas e financeiro ficam organizados em um só lugar.' },
+const RULES: [string, string][] = [
+  ['Ganhador fica', 'Quem vence continua em campo. Quem perde vai para o fim da fila.'],
+  ['Jogou dois, sai', 'Venceu duas seguidas, sai também, para ninguém ficar parado a noite toda.'],
+  ['Diferença de gols', 'O vencedor só fica se ganhar por uma diferença mínima, definida por você.'],
+  ['Desafio progressivo', 'Para ficar na segunda vitória precisa de 2 gols de diferença, na terceira de 3, e assim por diante.'],
+];
+
+const STANDINGS: [string, number, number, number, number][] = [
+  ['Goleador', 12, 8, 2, 2], ['Maestro', 12, 7, 3, 2], ['Paredão', 11, 7, 1, 3],
+  ['Raio', 12, 6, 3, 3], ['Xerife', 10, 5, 3, 2], ['Régua', 11, 5, 2, 4],
+];
+const SCORERS: [string, number][] = [['Goleador', 17], ['Raio', 11], ['Canhão', 9], ['Maestro', 7], ['Veneno', 5]];
+
+const INDEX: [string, string][] = [
+  ['Link de convite', 'Um link no grupo e o atleta entra no elenco com posição e nível.'],
+  ['Súmula do árbitro', 'O árbitro marca gols e lances na hora, por um link.'],
+  ['Partidas recorrentes', 'A pelada de toda quinta já nasce agendada.'],
+  ['Regras do clube', 'As regras da pelada escritas e à vista de todo o elenco.'],
+  ['Material', 'Bolas, coletes e o resto do material do clube sob controle.'],
+  ['Perfil do atleta', 'Cada um vê seus jogos, gols e vitórias.'],
 ];
 
 export default function Home() {
-  const [billingAnnual, setBillingAnnual] = useState(false);
+  const [edition, setEdition] = useState({ long: '', short: '' });
+  useEffect(() => {
+    const d = new Date();
+    const short = d.toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '');
+    setEdition({ long: d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }), short });
+  }, []);
+
+  const totalGames = useMemo(() => STANDINGS.map(([, j, v, e]) => ({ j, pts: v * 3 + e })), []);
 
   return (
-    <div style={{ background: dark, color: '#fff', fontFamily: 'Inter, system-ui, sans-serif', minHeight: '100dvh', overflowX: 'hidden' }}>
-
-      {/* ── HERO ──────────────────────────────────────────────────── */}
-      <section style={{ padding: '72px 24px 60px', textAlign: 'center', position: 'relative', overflow: 'hidden' }}>
-        {/* Glow de fundo */}
-        <div style={{ position: 'absolute', top: '20%', left: '50%', transform: 'translate(-50%,-50%)',
-          width: 500, height: 500, background: `${neon}08`, borderRadius: '50%',
-          filter: 'blur(80px)', pointerEvents: 'none' }} />
-
-        <div style={{ maxWidth: 700, margin: '0 auto', position: 'relative' }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 14px',
-            background: `${neon}10`, border: `1px solid ${neon}30`, borderRadius: 999,
-            fontSize: 10, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.16em',
-            color: neon, marginBottom: 24 }}>
-            <span style={{ width: 6, height: 6, borderRadius: '50%', background: neon, boxShadow: `0 0 12px ${neon}` }} />
-            Gestão de peladas sem complicação
-          </div>
-
-          <h1 style={{ fontSize: 'clamp(36px,8vw,72px)', fontWeight: 900, lineHeight: 1.05,
-            textTransform: 'uppercase', letterSpacing: '-0.03em', marginBottom: 20 }}>
-            Sua pelada.<br />
-            <span style={{ color: neon }}>Seu clube.</span><br />
-            Seu jogo.
-          </h1>
-
-          <p style={{ fontSize: 'clamp(15px,2.5vw,20px)', color: 'rgba(255,255,255,0.55)',
-            lineHeight: 1.6, maxWidth: 520, margin: '0 auto 36px', fontWeight: 500 }}>
-            Organize presença, sorteie times equilibrados, acompanhe o placar, registre os lances e mantenha o financeiro em ordem. <strong style={{ color: '#fff' }}>Tudo em um só lugar.</strong>
-          </p>
-
-          <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-            <Link href="/signup" style={{
-              padding: '16px 32px', fontSize: 13, fontWeight: 900, textTransform: 'uppercase',
-              letterSpacing: '0.15em', color: '#000', background: `linear-gradient(135deg,${neon},#aadd00)`,
-              textDecoration: 'none', borderRadius: 8, boxShadow: `0 0 40px ${neon}33`,
-            }}>
-              Criar meu clube — grátis
-            </Link>
-            <Link href="/login" style={{
-              padding: '16px 32px', fontSize: 13, fontWeight: 900, textTransform: 'uppercase',
-              letterSpacing: '0.15em', color: 'rgba(255,255,255,0.7)',
-              background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)',
-              textDecoration: 'none', borderRadius: 8,
-            }}>
-              Já tenho conta
-            </Link>
-          </div>
-
-          {/* Prova social rápida */}
-          <p style={{ marginTop: 28, fontSize: 11, color: 'rgba(255,255,255,0.2)', fontWeight: 700,
-            textTransform: 'uppercase', letterSpacing: '0.15em' }}>
-            Sem cartão · Sem instalação · 2 minutos para começar
-          </p>
+    <div className="lp">
+      <div className="lp-wrap">
+        <div className="lp-folio">
+          <span><b>Partidas Pro</b><span className="sub"> · caderno da pelada</span></span>
+          <span><span className="long">{edition.long}</span><span className="short">{edition.short}</span></span>
         </div>
-      </section>
+        <div className="lp-rule-double" />
 
-      {/* ── RESUMO DE VALOR ─────────────────────────────────────── */}
-      <section style={{ padding: '0 24px 56px' }}>
-        <div style={{ maxWidth: 900, margin: '0 auto', display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))',
-          borderTop: '1px solid rgba(255,255,255,0.07)',
-          borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
-          {[
-            ['01', 'Chamada', 'Presença organizada'],
-            ['02', 'Sorteio', 'Times equilibrados'],
-            ['03', 'Jogo', 'Placar em tempo real'],
-            ['04', 'Histórico', 'Tudo registrado'],
-          ].map(([n, title, desc]) => (
-            <div key={n} style={{ padding: '22px 18px', textAlign: 'center' }}>
-              <div style={{ fontSize: 9, color: neon, fontWeight: 900, letterSpacing: '0.18em', marginBottom: 7 }}>{n}</div>
-              <div style={{ fontSize: 12, color: '#fff', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em' }}>{title}</div>
-              <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.32)', marginTop: 5 }}>{desc}</div>
+        {/* ── Capa ─────────────────────────────────────────── */}
+        <section className="lp-hero">
+          <div className="lp-hero-copy">
+            <h1 className="lp-h1">Sua pelada, do sorteio ao placar.</h1>
+            <p className="lp-dek">
+              Chamada por link, times parelhos, fila com regra, placar ao vivo, artilharia e caixinha.
+              Você organiza em minutos e passa a noite jogando.
+            </p>
+            <div className="lp-actions">
+              <Link href="/signup" className="lp-btn lp-btn-primary">Criar meu clube grátis <Arrow /></Link>
+              <Link href="/login" className="lp-btn lp-btn-ghost">Já tenho conta</Link>
             </div>
-          ))}
+            <p className="lp-fine">Sem cartão e sem instalar nada. Funciona no navegador do celular.</p>
+          </div>
+          <div className="lp-hero-box">
+            <LiveMatch />
+            <span className="lp-tag lp-sample">Exemplo · partida e jogadores fictícios</span>
+          </div>
+        </section>
+      </div>
+
+      {/* ── A novela ───────────────────────────────────────── */}
+      <section className="lp-section">
+        <div className="lp-wrap">
+          <div className="lp-head">
+            <h2 className="lp-h2">Toda semana, a mesma novela.</h2>
+            <p className="lp-body">O organizador vira secretário, juiz e tesoureiro ao mesmo tempo. O Partidas Pro assume a parte chata.</p>
+          </div>
+          <table className="lp-swap">
+            <thead>
+              <tr><th className="lp-tag">No grupo do zap</th><th className="lp-tag">No Partidas Pro</th></tr>
+            </thead>
+            <tbody>
+              {SWAPS.map(([before, after]) => (
+                <tr key={before}><td>{before}</td><td>{after}</td></tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </section>
 
-      {/* ── PROBLEMA ──────────────────────────────────────────────── */}
-      <section style={{ padding: '60px 24px', background: 'rgba(255,255,255,0.02)',
-        borderTop: '1px solid rgba(255,255,255,0.05)', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-        <div style={{ maxWidth: 640, margin: '0 auto', textAlign: 'center' }}>
-          <p style={{ fontSize: 11, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.25em',
-            color: 'rgba(255,255,255,0.25)', marginBottom: 16 }}>
-            Você ainda faz isso?
-          </p>
-          <h2 style={{ fontSize: 'clamp(24px,4vw,40px)', fontWeight: 900, textTransform: 'uppercase',
-            letterSpacing: '-0.02em', marginBottom: 36, lineHeight: 1.2 }}>
-            Organizar pelada é <span style={{ color: red }}>uma bagunça</span>
-          </h2>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {PROBLEMS.map((p, i) => (
-              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 18px',
-                background: 'rgba(239,68,68,0.04)', border: '1px solid rgba(239,68,68,0.12)',
-                borderRadius: 10, textAlign: 'left' }}>
-                <span style={{ fontSize: 20, flexShrink: 0 }}>{p.emoji}</span>
-                <span style={{ fontSize: 14, color: 'rgba(255,255,255,0.6)', fontWeight: 600 }}>{p.text}</span>
-              </div>
-            ))}
-          </div>
-          <div style={{ marginTop: 32, padding: '16px 20px', background: `${neon}0c`,
-            border: `1px solid ${neon}25`, borderRadius: 10 }}>
-            <p style={{ fontSize: 15, fontWeight: 700, color: neon }}>
-              O Partidas Pro resolve <strong>tudo isso</strong> de forma automática.
+      {/* ── Sorteio ────────────────────────────────────────── */}
+      <section className="lp-section" id="sorteio">
+        <div className="lp-wrap">
+          <div className="lp-head lp-head-lead">
+            <h2 className="lp-h2 lp-h2-lead">Times parelhos. Toda semana diferentes.</h2>
+            <p className="lp-body">
+              O sorteio pesa nível, posição e goleiro e testa dezenas de combinações. Entre as mais equilibradas,
+              escolhe uma ao acaso. Aperte o botão e veja.
             </p>
           </div>
+          <DrawDemo />
         </div>
       </section>
 
-      {/* ── FEATURES ──────────────────────────────────────────────── */}
-      <section style={{ padding: '80px 24px' }}>
-        <div style={{ maxWidth: 900, margin: '0 auto' }}>
-          <div style={{ textAlign: 'center', marginBottom: 52 }}>
-            <p style={{ fontSize: 11, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.25em',
-              color: 'rgba(255,255,255,0.25)', marginBottom: 12 }}>Tudo incluso</p>
-            <h2 style={{ fontSize: 'clamp(28px,5vw,48px)', fontWeight: 900, textTransform: 'uppercase',
-              letterSpacing: '-0.02em', lineHeight: 1.1 }}>
-              Ferramentas de <span style={{ color: neon }}>clube profissional</span>
-            </h2>
+      {/* ── Fila ───────────────────────────────────────────── */}
+      <section className="lp-section">
+        <div className="lp-wrap">
+          <div className="lp-head">
+            <h2 className="lp-h2">Quem sai, quem entra: a regra decide.</h2>
+            <p className="lp-body">Escolha a regra do revezamento ao criar a partida. No fim de cada jogo o app mostra quem sai e quem entra.</p>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,260px),1fr))', gap: 16 }}>
-            {FEATURES.map((f, i) => (
-              <div key={i} style={{ padding: '22px 20px', background: 'rgba(255,255,255,0.02)',
-                border: `1px solid ${f.color}18`, borderLeft: `3px solid ${f.color}`,
-                borderRadius: 10, transition: 'transform 0.2s' }}>
-                <div style={{ fontSize: 28, marginBottom: 10 }}>{f.icon}</div>
-                <h3 style={{ fontSize: 13, fontWeight: 900, textTransform: 'uppercase',
-                  letterSpacing: '0.05em', color: '#fff', marginBottom: 6 }}>{f.title}</h3>
-                <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.45)', lineHeight: 1.6, fontWeight: 500 }}>
-                  {f.desc}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── COMO FUNCIONA ─────────────────────────────────────────── */}
-      <section style={{ padding: '80px 24px', background: 'rgba(255,255,255,0.015)',
-        borderTop: '1px solid rgba(255,255,255,0.05)', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-        <div style={{ maxWidth: 800, margin: '0 auto', textAlign: 'center' }}>
-          <p style={{ fontSize: 11, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.25em',
-            color: 'rgba(255,255,255,0.25)', marginBottom: 12 }}>Simples assim</p>
-          <h2 style={{ fontSize: 'clamp(28px,5vw,48px)', fontWeight: 900, textTransform: 'uppercase',
-            letterSpacing: '-0.02em', marginBottom: 52, lineHeight: 1.1 }}>
-            Pronto em <span style={{ color: neon }}>3 passos</span>
-          </h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 24 }}>
-            {STEPS.map((s, i) => (
-              <div key={i} style={{ position: 'relative', padding: '28px 22px',
-                background: 'rgba(255,255,255,0.02)', border: `1px solid ${s.color}20`, borderRadius: 12 }}>
-                <div style={{ fontSize: 40, fontWeight: 900, color: `${s.color}20`, marginBottom: 14,
-                  fontFamily: 'monospace', lineHeight: 1 }}>
-                  {s.n}
-                </div>
-                <h3 style={{ fontSize: 14, fontWeight: 900, textTransform: 'uppercase',
-                  letterSpacing: '0.05em', color: s.color, marginBottom: 8 }}>{s.title}</h3>
-                <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.45)', lineHeight: 1.6, fontWeight: 500 }}>
-                  {s.desc}
-                </p>
-                {i < STEPS.length - 1 && (
-                  <div style={{ position: 'absolute', right: -12, top: '50%', transform: 'translateY(-50%)',
-                    fontSize: 18, color: 'rgba(255,255,255,0.1)', display: 'none' }}>›</div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── PLANOS — temporariamente oculto ─────────────────────── */}
-      {false && <section style={{ padding: '80px 24px' }} id="planos">
-        <div style={{ maxWidth: 800, margin: '0 auto', textAlign: 'center' }}>
-          <p style={{ fontSize: 11, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.25em',
-            color: 'rgba(255,255,255,0.25)', marginBottom: 12 }}>Sem surpresas</p>
-          <h2 style={{ fontSize: 'clamp(28px,5vw,48px)', fontWeight: 900, textTransform: 'uppercase',
-            letterSpacing: '-0.02em', marginBottom: 12, lineHeight: 1.1 }}>
-            Planos simples
-          </h2>
-          <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.4)', marginBottom: 40, fontWeight: 500 }}>
-            Comece grátis. Faça upgrade quando a pelada crescer.
+          <table className="lp-rules">
+            <tbody>
+              {RULES.map(([name, desc]) => (
+                <tr key={name}><td>{name}</td><td>{desc}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="lp-callout">
+            <Swap />
+            <span>Chegou um time incompleto? O app completa com quem acabou de sair, escolhendo os jogadores que deixam o jogo mais parelho.</span>
           </p>
+        </div>
+      </section>
 
-          {/* Toggle anual/mensal */}
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, marginBottom: 36,
-            padding: '6px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8 }}>
-            {['Mensal', 'Anual (−20%)'].map((label, i) => (
-              <button key={label} onClick={() => setBillingAnnual(i === 1)}
-                style={{ padding: '8px 18px', fontSize: 11, fontWeight: 900, textTransform: 'uppercase',
-                  letterSpacing: '0.1em', border: 'none', cursor: 'pointer', borderRadius: 5,
-                  background: billingAnnual === (i === 1) ? neon : 'transparent',
-                  color: billingAnnual === (i === 1) ? '#000' : 'rgba(255,255,255,0.4)',
-                  transition: 'all 0.2s' }}>
-                {label}
-              </button>
-            ))}
+      {/* ── Temporada ──────────────────────────────────────── */}
+      <section className="lp-section">
+        <div className="lp-wrap">
+          <div className="lp-head">
+            <h2 className="lp-h2">A temporada escreve a própria tabela.</h2>
+            <p className="lp-body">Cada placar e cada gol registrado vira ranking do mês, artilharia e histórico do atleta. Ninguém precisa anotar nada.</p>
           </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,300px),1fr))', gap: 20 }}>
-            {/* FREE */}
-            <div style={{ padding: '32px 28px', background: 'rgba(255,255,255,0.02)',
-              border: '1px solid rgba(255,255,255,0.08)', borderRadius: 14, textAlign: 'left' }}>
-              <p style={{ fontSize: 10, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em',
-                color: 'rgba(255,255,255,0.4)', marginBottom: 12 }}>Free</p>
-              <p style={{ fontSize: 42, fontWeight: 900, color: '#fff', lineHeight: 1, marginBottom: 4 }}>
-                R$0
-              </p>
-              <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.3)', marginBottom: 28, fontWeight: 600 }}>
-                para sempre
-              </p>
-              {['1 clube', 'Até 25 atletas', 'Sorteio inteligente', 'Chamada + placar', 'Estatísticas básicas'].map(f => (
-                <div key={f} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-                  <span style={{ color: green, fontSize: 12, flexShrink: 0 }}>✓</span>
-                  <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.55)', fontWeight: 500 }}>{f}</span>
-                </div>
-              ))}
-              <Link href="/signup" style={{
-                display: 'block', marginTop: 28, padding: '13px 0', textAlign: 'center',
-                fontSize: 11, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.15em',
-                color: 'rgba(255,255,255,0.6)', background: 'rgba(255,255,255,0.06)',
-                border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, textDecoration: 'none',
-              }}>
-                Começar grátis
-              </Link>
+          <div className="lp-season">
+            <div>
+              <table className="lp-table">
+                <caption>Ranking de dezembro</caption>
+                <thead>
+                  <tr><th>#</th><th>Jogador</th><th>J</th><th>V</th><th>E</th><th>D</th><th>Pts</th></tr>
+                </thead>
+                <tbody>
+                  {STANDINGS.map(([name, j, v, e, d], i) => (
+                    <tr key={name} className={i === 0 ? 'top' : undefined}>
+                      <td>{i + 1}</td><td>{name}</td><td>{j}</td><td>{v}</td><td>{e}</td><td>{d}</td>
+                      <td className="pts">{totalGames[i].pts}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-
-            {/* PRO */}
-            <div style={{ padding: '32px 28px', position: 'relative',
-              background: `linear-gradient(135deg,${neon}0e,rgba(0,0,0,0.4))`,
-              border: `1px solid ${neon}35`, borderRadius: 14, textAlign: 'left' }}>
-              <div style={{ position: 'absolute', top: -12, right: 20, padding: '4px 12px',
-                background: neon, color: '#000', fontSize: 9, fontWeight: 900,
-                textTransform: 'uppercase', letterSpacing: '0.15em', borderRadius: 4 }}>
-                Mais popular
-              </div>
-              <p style={{ fontSize: 10, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em',
-                color: neon, marginBottom: 12 }}>Pro</p>
-              <p style={{ fontSize: 42, fontWeight: 900, color: '#fff', lineHeight: 1, marginBottom: 4 }}>
-                R${billingAnnual ? '39' : '49'}
-              </p>
-              <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.3)', marginBottom: 28, fontWeight: 600 }}>
-                por clube / {billingAnnual ? 'mês (cobrado anualmente)' : 'mês'}
-              </p>
-              {[
-                'Clubes ilimitados', 'Atletas ilimitados', 'Financeiro + rateio PIX',
-                'Relatórios em PDF', 'Estatísticas completas', 'Temporadas + histórico',
-                'Suporte prioritário',
-              ].map(f => (
-                <div key={f} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-                  <span style={{ color: neon, fontSize: 12, flexShrink: 0 }}>✓</span>
-                  <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.75)', fontWeight: 500 }}>{f}</span>
-                </div>
-              ))}
-              <Link href="/signup" style={{
-                display: 'block', marginTop: 28, padding: '13px 0', textAlign: 'center',
-                fontSize: 11, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.15em',
-                color: '#000', background: `linear-gradient(135deg,${neon},#aadd00)`,
-                borderRadius: 8, textDecoration: 'none',
-                boxShadow: `0 0 24px ${neon}33`,
-              }}>
-                Testar 14 dias grátis
-              </Link>
+            <div>
+              <table className="lp-table">
+                <caption>Artilharia</caption>
+                <thead><tr><th>#</th><th>Jogador</th><th>Gols</th></tr></thead>
+                <tbody>
+                  {SCORERS.map(([name, g], i) => (
+                    <tr key={name} className={i === 0 ? 'top' : undefined}>
+                      <td>{i + 1}</td><td>{name}</td><td className="pts">{g}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
-        </div>
-      </section>}
-
-      {/* ── CTA FINAL ─────────────────────────────────────────────── */}
-      <section style={{ padding: '80px 24px', textAlign: 'center', position: 'relative', overflow: 'hidden' }}>
-        <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%,-50%)',
-          width: 600, height: 400, background: `${neon}06`, filter: 'blur(80px)', pointerEvents: 'none' }} />
-        <div style={{ maxWidth: 560, margin: '0 auto', position: 'relative' }}>
-          <h2 style={{ fontSize: 'clamp(28px,5vw,52px)', fontWeight: 900, textTransform: 'uppercase',
-            letterSpacing: '-0.02em', lineHeight: 1.1, marginBottom: 16 }}>
-            Chega de<br /><span style={{ color: neon }}>grupo do zap</span>
-          </h2>
-          <p style={{ fontSize: 15, color: 'rgba(255,255,255,0.45)', lineHeight: 1.6, marginBottom: 36, fontWeight: 500 }}>
-            Crie seu clube agora, convide os atletas pelo link e faça o próximo sorteio em menos de 2 minutos.
-          </p>
-          <Link href="/signup" style={{
-            display: 'inline-block', padding: '18px 40px',
-            fontSize: 14, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.15em',
-            color: '#000', background: `linear-gradient(135deg,${neon},#aadd00)`,
-            textDecoration: 'none', borderRadius: 8, boxShadow: `0 0 50px ${neon}44`,
-          }}>
-            Criar meu Clube — É Grátis
-          </Link>
-          <p style={{ marginTop: 16, fontSize: 11, color: 'rgba(255,255,255,0.2)', fontWeight: 700 }}>
-            Sem cartão de crédito · Cancele quando quiser
-          </p>
+          <p className="lp-tag lp-sample">Exemplo · números fictícios</p>
         </div>
       </section>
 
+      {/* ── Índice ─────────────────────────────────────────── */}
+      <section className="lp-section">
+        <div className="lp-wrap">
+          <div className="lp-head">
+            <h2 className="lp-h2 lp-h2-sm">E o resto que a pelada pede.</h2>
+          </div>
+          <dl className="lp-index">
+            {INDEX.map(([t, d]) => (
+              <div key={t}><dt>{t}</dt><dd>{d}</dd></div>
+            ))}
+          </dl>
+        </div>
+      </section>
+
+      {/* ── Fechamento ─────────────────────────────────────── */}
+      <section className="lp-close">
+        <div className="lp-wrap lp-close-grid">
+          <h2 className="lp-h1">Chega de grupo do zap.</h2>
+          <div className="lp-close-side">
+            <ol className="lp-steps">
+              <li>Crie o clube</li>
+              <li>Mande o link no grupo</li>
+              <li>Faça a chamada e sorteie</li>
+            </ol>
+            <Link href="/signup" className="lp-btn lp-btn-primary">Criar meu clube grátis <Arrow /></Link>
+            <p className="lp-fine">Leva uns 2 minutos. Sem cartão de crédito.</p>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

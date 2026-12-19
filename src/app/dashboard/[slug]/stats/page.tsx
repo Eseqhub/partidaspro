@@ -17,6 +17,7 @@ import { StatTable } from './_components/StatTable';
 import { SeasonView } from './_components/SeasonView';
 import { CompareView } from './_components/CompareView';
 import { MatchHistoryView } from './_components/MatchHistoryView';
+import { parseAppDate } from '@/core/utils/date';
 
 interface PlayerStat {
   id: string;
@@ -150,8 +151,8 @@ export default function StatsPage() {
 
   // Standings da temporada (mês selecionado)
   const monthMatches = rawMatches.filter(m => {
-    if (m.status !== 'Finalizada' || !m.date) return false;
-    const d = new Date(m.date + 'T12:00:00');
+    const d = m.status === 'Finalizada' ? parseAppDate(m.date) : null;
+    if (!d) return false;
     return d.getFullYear() === seasonMonth.getFullYear() && d.getMonth() === seasonMonth.getMonth();
   });
   const monthMatchIds = new Set(monthMatches.map(m => m.id));

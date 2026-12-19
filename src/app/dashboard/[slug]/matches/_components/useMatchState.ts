@@ -8,7 +8,9 @@ import { PlayerRepository } from '@/infra/repositories/PlayerRepository';
 import { MatchRepository } from '@/infra/repositories/MatchRepository';
 import { GroupRepository } from '@/infra/repositories/GroupRepository';
 import { DraftService, DraftResult } from '@/core/services/DraftService';
+import { planRotation, applyIncomingEdit, RotationPlan, RotationRule } from '@/core/services/rotation';
 import { TournamentService, BolaoState } from '@/core/services/TournamentService';
+import { rotationRuleFor, checkGoalEnd, normalizeMode } from '@/core/services/gameModes';
 import { Formation, getFormations, defaultFormation } from '@/presentation/components/dashboard/TacticalBoardV2/formations';
 import { AudioService } from '@/infra/services/AudioService';
 import { PlayerRole } from '@/presentation/components/dashboard/matches/tabs/TeamAssignmentTab';
@@ -21,6 +23,28 @@ const FIELD_TYPE_PPT: Record<string, number> = {
 };
 
 export type SessionPhase = 'idle' | 'setup' | 'active';
+
+/** Separa a presença salva em times: home, away e fila (queue-1, queue-2...; 'waiting' = fim da fila). */
+function splitPresence(presence: any[], resolve: (row: any) => Player | null) {
+  const home: Player[] = [];
+  const away: Player[] = [];
+  const queues = new Map<number, Player[]>();
+  for (const row of presence) {
+    const player = resolve(row);
+    if (!player) continue;
+    const team = String(row.team ?? '');
+    if (team === 'home') home.push(player);
+    else if (team === 'away') away.push(player);
+    else {
+      const m = /^queue-(\d+)$/.exec(team);
+      const idx = m ? Number(m[1]) : Number.MAX_SAFE_INTEGER;
+      if (!queues.has(idx)) queues.set(idx, []);
+      queues.get(idx)!.push(player);
+    }
+  }
+  const queue = [...queues.entries()].sort((a, b) => a[0] - b[0]).map(([, t]) => t);
+  return { home, away, queue };
+}
 
 export function useMatchState(slug: string) {
   const [activeTab, setActiveTab] = useState<'attendance' | 'match' | 'stats' | 'settings' | 'bolao'>('attendance');
@@ -73,7 +97,7 @@ export function useMatchState(slug: string) {
     sport_type: 'Society' as SportType,
     game_mode: 'Rachão' as GameMode,
     tipo_campo: '' as string,
-    rotation_rule: 'two_and_out' as 'winner_stays' | 'two_and_out' | 'goal_diff',
+    rotation_rule: 'two_and_out' as 'winner_stays' | 'two_and_out' | 'goal_diff' | 'progressive_goal_diff',
     rotation_goal_diff: 2,
     max_players: 14,
     max_goalkeepers: 2,
@@ -88,6 +112,7 @@ export function useMatchState(slug: string) {
     incomingTeam: Player[];
     winnerResult: 'home' | 'away' | 'draw';
     goalDiff: number;
+    plan: RotationPlan;
   } | null>(null);
   const [mvpPlayerId, setMvpPlayerId] = useState<string | null>(null);
   const [tieBreakOpen, setTieBreakOpen] = useState(false);
@@ -314,27 +339,64 @@ export function useMatchState(slug: string) {
           if (presence.length > 0) {
             const resolvePlayer = (p: any): Player | null =>
               p.player ?? playersLocal.find((pl: Player) => pl.id === p.player_id) ?? null;
-            const homePlayers    = presence.filter((p: any) => p.team === 'home').map(resolvePlayer).filter(Boolean) as Player[];
-            const awayPlayers    = presence.filter((p: any) => p.team === 'away').map(resolvePlayer).filter(Boolean) as Player[];
-            const waitingPlayers = presence.filter((p: any) => !p.team || p.team === 'waiting').map(resolvePlayer).filter(Boolean) as Player[];
+            const { home: homePlayers, away: awayPlayers, queue } = splitPresence(presence, resolvePlayer);
             const allPresenceIds = presence.map((p: any) => p.player_id).filter(Boolean);
             setSelectedPlayerIds(allPresenceIds);
 
             if (homePlayers.length > 0 || awayPlayers.length > 0) {
-              const calcRating = (team: Player[]) =>
-                team.length ? team.reduce((acc, p) => acc + draftService.calculatePowerLevel(p), 0) / team.length : 0;
               setDraftResult({
                 homeTeam: homePlayers,
                 awayTeam: awayPlayers,
-                waitingList: waitingPlayers,
-                homeRating: calcRating(homePlayers),
-                awayRating: calcRating(awayPlayers),
+                queue,
+                waitingList: queue.flat(),
+                homeRating: draftService.teamRating(homePlayers),
+                awayRating: draftService.teamRating(awayPlayers),
               });
+              setTeamsQueue(queue);
               setActiveTab('match');
             } else {
               setActiveTab('attendance');
             }
           } else {
+            setActiveTab('attendance');
+          }
+        }
+
+        // Partida agendada pelo assistente do clube (?match=<id>): abre a chamada dela,
+        // com o modo e as configurações escolhidas lá.
+        const scheduledId = new URLSearchParams(window.location.search).get('match');
+        if (!liveMatch && scheduledId) {
+          const { data: sm } = await supabase
+            .from('matches').select('*').eq('id', scheduledId).eq('group_id', group.id).maybeSingle();
+          if (sm && sm.status === 'Agendada') {
+            const mode = normalizeMode(sm.modality === 'Bolão' ? 'Bolão' : (sm.game_mode || sm.modality));
+            const type: MatchType = sm.match_type === 'manual' || sm.modality === 'Manual' ? 'manual'
+              : sm.match_type === 'desafio' ? 'desafio' : 'rachao';
+            setMatchType(type);
+            setMatchId(sm.id);
+            setScore({ home: 0, away: 0 });
+            setStatus('Agendada');
+            setConfig(prev => ({
+              ...prev,
+              game_mode:      mode as GameMode,
+              homeTeamName:   sm.home_team_name || prev.homeTeamName,
+              awayTeamName:   sm.away_team_name || prev.awayTeamName,
+              homeColor:      sm.home_color || prev.homeColor,
+              awayColor:      sm.away_color || prev.awayColor,
+              duration:       sm.duration_minutes || prev.duration,
+              goalLimit:      sm.goal_limit ?? prev.goalLimit,
+              sport_type:     (sm.sport_type as SportType) || prev.sport_type,
+              playersPerTeam: FIELD_TYPE_PPT[sm.field_type || ''] ?? prev.playersPerTeam,
+              tipo_campo:     sm.field_type || prev.tipo_campo,
+              location:       sm.location || prev.location,
+            }));
+            // Quem já confirmou presença pelo link entra marcado.
+            const presence = await matchRepo.getPresence(sm.id).catch(() => [] as any[]);
+            const confirmed = presence
+              .filter((p: any) => !p.status || p.status === 'Confirmado')
+              .map((p: any) => p.player_id).filter(Boolean);
+            setSelectedPlayerIds(confirmed);
+            setSessionPhase('setup');
             setActiveTab('attendance');
           }
         }
@@ -357,6 +419,8 @@ export function useMatchState(slug: string) {
   useEffect(() => {
     if (!matchId) return;
     const sub = matchRepo.subscribeToMatch(matchId, updated => {
+      // Ignora eventos atrasados de um jogo que já não é o atual
+      if (!updated?.id || updated.id !== matchIdRef.current) return;
       setScore({ home: updated.home_score, away: updated.away_score });
       setStatus(updated.status);
       if (updated.status === 'Em curso' && updated.timer_started_at) {
@@ -421,23 +485,21 @@ export function useMatchState(slug: string) {
       debounce = setTimeout(async () => {
         const presence = await matchRepo.getPresence(matchId);
         if (!presence.length) return;
-        const homePlayers    = presence.filter((p: any) => p.team === 'home'    && p.player).map((p: any) => p.player);
-        const awayPlayers    = presence.filter((p: any) => p.team === 'away'    && p.player).map((p: any) => p.player);
-        const waitingPlayers = presence.filter((p: any) => (!p.team || p.team === 'waiting') && p.player).map((p: any) => p.player);
+        const { home: homePlayers, away: awayPlayers, queue } = splitPresence(presence, (row: any) => row.player ?? null);
         if (homePlayers.length > 0 || awayPlayers.length > 0) {
-          const calcRating = (team: Player[]) =>
-            team.length ? team.reduce((acc, p) => acc + draftService.calculatePowerLevel(p), 0) / team.length : 0;
           // Só atualiza se o dispositivo atual ainda não tem times definidos
           setDraftResult(prev => {
             if (prev && prev.homeTeam.length > 0) return prev;
             return {
               homeTeam: homePlayers,
               awayTeam: awayPlayers,
-              waitingList: waitingPlayers,
-              homeRating: calcRating(homePlayers),
-              awayRating: calcRating(awayPlayers),
+              queue,
+              waitingList: queue.flat(),
+              homeRating: draftService.teamRating(homePlayers),
+              awayRating: draftService.teamRating(awayPlayers),
             };
           });
+          setTeamsQueue(prev => (prev.length > 0 ? prev : queue));
           setActiveTab(prev => (prev === 'attendance' ? 'match' : prev));
         }
       }, 800);
@@ -512,6 +574,37 @@ export function useMatchState(slug: string) {
     }
   };
 
+  /** Encerra o jogo atual agora (fim pelo placar). */
+  const endMatchNow = async () => {
+    const now = serverNow();
+    const total = status === 'Em curso' && startTime
+      ? accumulatedTime + Math.floor((now - startTime) / 1000)
+      : accumulatedTime;
+    audioService.playEndAlarm();
+    setStatus('Finalizada');
+    setAccumulatedTime(total);
+    setTimer(total);
+    setStartTime(null);
+    if (matchId) {
+      await matchRepo.update(matchId, { status: 'Finalizada', timer_seconds: total, timer_started_at: null })
+        .catch(console.error);
+    }
+  };
+
+  /** Placar mudado direto no "+/−" do placar: aplica também o fim pelo placar. */
+  const applyScoreChange = async (ns: { home: number; away: number }) => {
+    const before = score;
+    setScore(ns);
+    if (matchId) await matchRepo.update(matchId, { home_score: ns.home, away_score: ns.away }).catch(console.error);
+    if (ns.home + ns.away <= before.home + before.away) return; // só confere quando sai gol
+    const chk = checkGoalEnd(config.game_mode, config.goalLimit, before, ns);
+    if (chk.vira) {
+      pushNotification({ kind: 'event', title: 'VIRA!', subtitle: 'Troquem de lado', color: '#ccff00' });
+      audioService.playBip(660, 0.25);
+    }
+    if (chk.ended && status !== 'Finalizada') await endMatchNow();
+  };
+
   const handleAddEvent = async (playerId: string, team: 'home' | 'away', type: CoreEventType) => {
     if (!matchId) {
       alert('Nenhuma partida ativa. Recarregue a página.');
@@ -531,6 +624,13 @@ export function useMatchState(slug: string) {
         const ns = { home: team === 'home' ? score.home + 1 : score.home, away: team === 'away' ? score.away + 1 : score.away };
         setScore(ns);
         await matchRepo.update(matchId, { home_score: ns.home, away_score: ns.away });
+        // Modos com fim pelo placar (Dois ou Dez, Vira-Acaba, limite de gols)
+        const chk = checkGoalEnd(config.game_mode, config.goalLimit, score, ns);
+        if (chk.vira) {
+          pushNotification({ kind: 'event', title: 'VIRA!', subtitle: 'Troquem de lado', color: '#ccff00' });
+          audioService.playBip(660, 0.25);
+        }
+        if (chk.ended && status !== 'Finalizada') await endMatchNow();
       }
       setIsEventModalOpen(false);
 
@@ -651,12 +751,49 @@ export function useMatchState(slug: string) {
     }
   };
 
+  /**
+   * 1º jogo da sessão: se a sessão veio de uma partida agendada (ainda sem times),
+   * usa esse registro em vez de criar outro.
+   */
+  const reuseScheduledOrCreate = async (extraFields: Record<string, any> = {}) => {
+    if (matchId && !draftResult && status === 'Agendada') {
+      try {
+        return await matchRepo.update(matchId, {
+          home_team_name: config.homeTeamName || 'Time A',
+          away_team_name: config.awayTeamName || 'Time B',
+          game_mode: config.game_mode,
+          goal_limit: config.goalLimit,
+          duration_minutes: config.duration,
+          ...extraFields,
+        } as any);
+      } catch (err) {
+        console.error('[reuseScheduledOrCreate]', err);
+      }
+    }
+    return createMatchRecord(extraFields);
+  };
+
+    /** Monta o payload de presença: home/away/queue-N (fila preserva a ordem dos times). */
+  const buildPresencePayload = (home: Player[], away: Player[], queue: Player[][]) => {
+    const isReal = (p: Player) => !p.id.startsWith('guest-');
+    return [
+      ...home.filter(isReal).map(p => ({ player_id: p.id, team: 'home' })),
+      ...away.filter(isReal).map(p => ({ player_id: p.id, team: 'away' })),
+      ...queue.flatMap((t, i) => t.filter(isReal).map(p => ({ player_id: p.id, team: `queue-${i + 1}` }))),
+    ];
+  };
+
   const handleDraft = async () => {
     try {
-      // Técnicos puros não entram no sorteio (técnico-jogador entra normal)
-      const realPlayers = allPlayers.filter(p => selectedPlayerIds.includes(p.id) && p.role !== 'tecnico');
+      // Técnicos puros não entram no sorteio (técnico-jogador entra normal).
+      // Ordem = ordem de chegada (ordem em que a presença foi marcada).
+      const byId = new Map(allPlayers.map(p => [p.id, p]));
+      const realPlayers = selectedPlayerIds
+        .map(id => byId.get(id))
+        .filter((p): p is Player => !!p && p.role !== 'tecnico');
+      const stamp = Date.now();
       const guests: Player[] = guestPlayers.map((name, i) => ({
-        id: `guest-${i}-${Date.now()}`,
+        id: `guest-${i}-${stamp}`,
         name: `${name} (Avulso)`,
         group_id: groupId || '',
         rating: 3,
@@ -670,7 +807,6 @@ export function useMatchState(slug: string) {
       if (totalAvailable.length < 2) return alert('Mínimo de 2 jogadores!');
 
       const playersPerTeam = config.playersPerTeam;
-      const isReal = (p: Player) => !p.id.startsWith('guest-');
 
       if (config.game_mode === 'Bolão') {
         const result = draftService.generateBolao(totalAvailable, playersPerTeam);
@@ -678,24 +814,34 @@ export function useMatchState(slug: string) {
         const newBolao = tournamentSvc.initBolao(allTeams);
         setBolaoState(newBolao);
 
-        const homeTeam = allTeams.find((_, i) => `team-${i}` === newBolao.currentHomeId) ?? allTeams[0];
-        const awayTeam = allTeams.find((_, i) => `team-${i}` === newBolao.currentAwayId) ?? allTeams[1];
-        const calcRating = (players: Player[]) =>
-          players.length ? players.reduce((acc, p) => acc + draftService.calculatePowerLevel(p), 0) / players.length : 0;
+        const teamById = (id: string) => newBolao.teams.find(t => t.id === id)?.players ?? [];
+        const homeTeam = teamById(newBolao.currentHomeId);
+        const awayTeam = teamById(newBolao.currentAwayId);
+        const queue = newBolao.queue.map(teamById);
 
         setDraftResult({
           homeTeam,
           awayTeam,
-          waitingList: allTeams.filter((_, i) => !['currentHomeId', 'currentAwayId'].includes(`team-${i}`)).flat(),
-          homeRating: calcRating(homeTeam),
-          awayRating: calcRating(awayTeam),
+          queue,
+          allTeams,
+          waitingList: queue.flat(),
+          homeRating: draftService.teamRating(homeTeam),
+          awayRating: draftService.teamRating(awayTeam),
         });
+        setConfig(prev => ({
+          ...prev,
+          homeTeamName: newBolao.teams.find(t => t.id === newBolao.currentHomeId)?.name ?? prev.homeTeamName,
+          awayTeamName: newBolao.teams.find(t => t.id === newBolao.currentAwayId)?.name ?? prev.awayTeamName,
+        }));
 
-        const newMatch = await createMatchRecord({ match_type: 'rachao', game_mode: 'Bolão' });
+        const newMatch = await reuseScheduledOrCreate({
+          match_type: 'rachao', game_mode: 'Bolão',
+          home_team_name: newBolao.teams.find(t => t.id === newBolao.currentHomeId)?.name ?? 'Time A',
+          away_team_name: newBolao.teams.find(t => t.id === newBolao.currentAwayId)?.name ?? 'Time B',
+        });
         if (newMatch) {
           setMatchId(newMatch.id);
-          const presencePayload = totalAvailable.filter(isReal).map(p => ({ player_id: p.id, team: 'waiting' }));
-          await matchRepo.savePresenceBatch(newMatch.id, presencePayload);
+          await matchRepo.savePresenceBatch(newMatch.id, buildPresencePayload(homeTeam, awayTeam, queue));
         }
 
         setSessionPhase('active');
@@ -704,17 +850,16 @@ export function useMatchState(slug: string) {
       }
 
       const result = draftService.balanceTeams(totalAvailable, playersPerTeam);
+      const queue = result.queue ?? [];
       setDraftResult(result);
+      setTeamsQueue(queue);
+      setConsecutiveWins(0);
+      setLastWinnerId(null);
 
-      const newMatch = await createMatchRecord({ match_type: 'rachao' });
+      const newMatch = await reuseScheduledOrCreate({ match_type: 'rachao' });
       if (newMatch) {
         setMatchId(newMatch.id);
-        const presencePayload = [
-          ...result.homeTeam.filter(isReal).map(p => ({ player_id: p.id, team: 'home' })),
-          ...result.awayTeam.filter(isReal).map(p => ({ player_id: p.id, team: 'away' })),
-          ...result.waitingList.filter(isReal).map(p => ({ player_id: p.id, team: 'waiting' })),
-        ];
-        await matchRepo.savePresenceBatch(newMatch.id, presencePayload);
+        await matchRepo.savePresenceBatch(newMatch.id, buildPresencePayload(result.homeTeam, result.awayTeam, queue));
       }
 
       setSessionPhase('active');
@@ -733,21 +878,21 @@ export function useMatchState(slug: string) {
 
     const homeTeam    = [...homeStarters, ...homeReserves];
     const awayTeam    = [...awayStarters, ...awayReserves];
-    const waitingList = allPlayers.filter(p => !teamAssignments[p.id]);
-
-    const calcRating = (team: Player[]) =>
-      team.length ? team.reduce((acc, p) => acc + draftService.calculatePowerLevel(p), 0) / team.length : 0;
+    // Só quem está presente e não foi escalado fica na espera
+    const waitingList = allPlayers.filter(p => selectedPlayerIds.includes(p.id) && !teamAssignments[p.id]);
 
     setDraftResult({
       homeTeam,
       awayTeam,
       waitingList,
+      queue: waitingList.length ? [waitingList] : [],
       allTeams: [homeTeam, awayTeam],
-      homeRating: calcRating(homeTeam),
-      awayRating: calcRating(awayTeam),
+      homeRating: draftService.teamRating(homeTeam),
+      awayRating: draftService.teamRating(awayTeam),
     });
+    setTeamsQueue(waitingList.length ? [waitingList] : []);
 
-    const newMatch = await createMatchRecord({ match_type: 'manual' });
+    const newMatch = await reuseScheduledOrCreate({ match_type: 'manual' });
     if (newMatch) {
       setMatchId(newMatch.id);
       const presencePayload = [
@@ -762,7 +907,7 @@ export function useMatchState(slug: string) {
     setActiveTab('match');
   };
 
-  const handleBolaoNext = (winner: 'home' | 'away' | 'draw') => {
+  const handleBolaoNext = async () => {
     if (!bolaoState) return;
     const newBolao = tournamentSvc.processResult(bolaoState, score.home, score.away);
     setBolaoState(newBolao);
@@ -775,14 +920,14 @@ export function useMatchState(slug: string) {
     const allTeams = newBolao.teams;
     const homeTeam = allTeams.find(t => t.id === newBolao.currentHomeId)?.players ?? [];
     const awayTeam = allTeams.find(t => t.id === newBolao.currentAwayId)?.players ?? [];
-    const calcRating = (ps: Player[]) =>
-      ps.length ? ps.reduce((acc, p) => acc + draftService.calculatePowerLevel(p), 0) / ps.length : 0;
+    const queue = newBolao.queue.map(id => allTeams.find(t => t.id === id)?.players ?? []);
 
     setDraftResult({
       homeTeam, awayTeam,
-      waitingList: newBolao.queue.flatMap(id => allTeams.find(t => t.id === id)?.players ?? []),
-      homeRating: calcRating(homeTeam),
-      awayRating: calcRating(awayTeam),
+      queue,
+      waitingList: queue.flat(),
+      homeRating: draftService.teamRating(homeTeam),
+      awayRating: draftService.teamRating(awayTeam),
     });
 
     const homeTeamRec = newBolao.teams.find(t => t.id === newBolao.currentHomeId);
@@ -794,100 +939,101 @@ export function useMatchState(slug: string) {
     }));
 
     setScore({ home: 0, away: 0 });
-    setTimer(0); setAccumulatedTime(0); setStartTime(null); setStatus('Pausada');
+    setTimer(0); setAccumulatedTime(0); setStartTime(null); setStatus('Agendada');
+    setMvpPlayerId(null);
+
+    // Próximo jogo do torneio = registro novo (o anterior já está finalizado).
+    const previousMatchId = matchId;
+    matchIdRef.current = null;
+    const nextMatch = await createMatchRecord({
+      match_type: 'rachao', game_mode: 'Bolão',
+      home_team_name: homeTeamRec?.name ?? 'Time A',
+      away_team_name: awayTeamRec?.name ?? 'Time B',
+    });
+    if (nextMatch) {
+      matchIdRef.current = nextMatch.id;
+      setMatchId(nextMatch.id);
+      await matchRepo.savePresenceBatch(nextMatch.id, buildPresencePayload(homeTeam, awayTeam, queue));
+    } else {
+      matchIdRef.current = previousMatchId;
+      alert('Não foi possível criar o próximo jogo no servidor. Verifique a conexão.');
+    }
   };
 
-  const handleNextMatch = async (winner: 'home' | 'away' | 'draw') => {
-    if (bolaoState) { handleBolaoNext(winner); return; }
+  const handleNextMatch = async (winner: 'home' | 'away' | 'draw', opts: { tieBreak?: boolean } = {}) => {
+    if (bolaoState) { await handleBolaoNext(); return; }
     if (!draftResult) return;
 
-    const loserName = winner === 'home'
-      ? (config.awayTeamName || 'Time B')
-      : (config.homeTeamName || 'Time A');
+    const plan = planRotation({
+      home: draftResult.homeTeam,
+      away: draftResult.awayTeam,
+      queue: teamsQueue,
+      winner,
+      goalDiff: Math.abs(score.home - score.away),
+      consecutiveWins,
+      lastWinner: lastWinnerId,
+      rule: rotationRuleFor(config.game_mode, config.rotation_rule) as RotationRule,
+      requiredGoalDiff: config.rotation_goal_diff ?? 2,
+      tieBreak: !!opts.tieBreak,
+      playersPerTeam: config.playersPerTeam,
+    });
 
-    const nextFromQueue = teamsQueue[0] ?? [];
+    const name = (side: 'home' | 'away') =>
+      side === 'home' ? (config.homeTeamName || 'Time A') : (config.awayTeamName || 'Time B');
+    const loserName = winner === 'draw'
+      ? `${name('home')} e ${name('away')}`
+      : name(winner === 'home' ? 'away' : 'home');
+    const outgoingName = plan.winnerLeft ? `${name('home')} e ${name('away')}` : loserName;
 
     setNextTeamCtx({
-      outgoingName: loserName,
-      incomingTeam: nextFromQueue,
+      outgoingName,
+      incomingTeam: plan.incomingSide === 'home' ? plan.home : plan.away,
       winnerResult: winner,
       goalDiff: Math.abs(score.home - score.away),
+      plan,
     });
   };
 
   const confirmNextTeam = async (incomingTeam: Player[]) => {
     if (!draftResult || !nextTeamCtx) return;
-    const winner = nextTeamCtx.winnerResult;
+    const { plan } = nextTeamCtx;
     setNextTeamCtx(null);
+    // A partir daqui o jogo anterior acabou: avisos realtime atrasados dele
+    // (placar, "Finalizada") não podem mais mexer na tela do próximo jogo.
+    const previousMatchId = matchId;
+    matchIdRef.current = null;
 
-    const newQueue = teamsQueue.slice(1);
-    let newConsecutive = winner === lastWinnerId ? consecutiveWins + 1 : 1;
-    let nextHome: Player[];
-    let nextAway: Player[];
-    const rule = config.rotation_rule ?? 'two_and_out';
-    const goalDiff = nextTeamCtx.goalDiff;
+    const plannedIncoming = plan.incomingSide === 'home' ? plan.home : plan.away;
+    const newQueue = applyIncomingEdit(plannedIncoming, incomingTeam, plan.queue, config.playersPerTeam);
+    const nextHome = plan.incomingSide === 'home' ? incomingTeam : plan.home;
+    const nextAway = plan.incomingSide === 'away' ? incomingTeam : plan.away;
 
-    // Decides if the winning team must rotate out despite winning
-    const winnerMustLeave = (
-      (rule === 'two_and_out' && newConsecutive >= 2) ||
-      (rule === 'goal_diff'   && goalDiff < (config.rotation_goal_diff ?? 2))
-    );
-
-    if (winner === 'home') {
-      nextHome = draftResult.homeTeam;
-      nextAway = incomingTeam;
-      if (winnerMustLeave) {
-        newQueue.push(nextHome);
-        nextHome = newQueue.shift() ?? [];
-        newConsecutive = 0;
-      }
-      newQueue.push(draftResult.awayTeam);
-      setLastWinnerId('home');
-    } else if (winner === 'away') {
-      nextAway = draftResult.awayTeam;
-      nextHome = incomingTeam;
-      if (winnerMustLeave) {
-        newQueue.push(nextAway);
-        nextAway = newQueue.shift() ?? [];
-        newConsecutive = 0;
-      }
-      newQueue.push(draftResult.homeTeam);
-      setLastWinnerId('away');
-    } else {
-      nextHome = draftResult.homeTeam;
-      nextAway = incomingTeam.length > 0 ? incomingTeam : draftResult.awayTeam;
-      newConsecutive = 0;
-    }
-
-    const calcRating = (team: Player[]) =>
-      team.length ? team.reduce((acc, p) => acc + draftService.calculatePowerLevel(p), 0) / team.length : 0;
-
-    const newDraft: DraftResult = {
+    setDraftResult({
       homeTeam: nextHome,
       awayTeam: nextAway,
+      queue: newQueue,
       waitingList: newQueue.flat(),
-      homeRating: calcRating(nextHome),
-      awayRating: calcRating(nextAway),
-    };
-
-    setDraftResult(newDraft);
+      homeRating: draftService.teamRating(nextHome),
+      awayRating: draftService.teamRating(nextAway),
+    });
     setTeamsQueue(newQueue);
-    setConsecutiveWins(newConsecutive);
+    setConsecutiveWins(plan.consecutiveWins);
+    setLastWinnerId(plan.lastWinner);
     setScore({ home: 0, away: 0 });
     setTimer(0); setAccumulatedTime(0); setStartTime(null);
     setMvpPlayerId(null);
     setStatus('Agendada');
 
+    // O jogo anterior já foi finalizado no banco (botão parar / fim do tempo).
+    // Não atualizar de novo: o evento realtime atrasado sobrescreveria o jogo novo.
     const nextMatch = await createMatchRecord({ match_type: matchType });
     if (nextMatch) {
+      matchIdRef.current = nextMatch.id;
       setMatchId(nextMatch.id);
-      const isReal = (p: Player) => !p.id.startsWith('guest-');
-      const presencePayload = [
-        ...nextHome.filter(isReal).map(p => ({ player_id: p.id, team: 'home' })),
-        ...nextAway.filter(isReal).map(p => ({ player_id: p.id, team: 'away' })),
-        ...newQueue.flat().filter(isReal).map(p => ({ player_id: p.id, team: 'waiting' })),
-      ];
-      await matchRepo.savePresenceBatch(nextMatch.id, presencePayload);
+      await matchRepo.savePresenceBatch(nextMatch.id, buildPresencePayload(nextHome, nextAway, newQueue));
+    } else {
+      matchIdRef.current = previousMatchId;
+      alert('Não foi possível criar o próximo jogo no servidor. Verifique a conexão.');
     }
     setActiveTab('match');
   };
@@ -941,7 +1087,7 @@ export function useMatchState(slug: string) {
     groupId,
     sessionPhase, setSessionPhase,
     matchType, setMatchType,
-    score, setScore,
+    score, setScore, applyScoreChange,
     timer, setTimer,
     startTime, setStartTime,
     accumulatedTime, setAccumulatedTime,
@@ -960,6 +1106,8 @@ export function useMatchState(slug: string) {
     editorInput, setEditorInput,
     editors, setEditors,
     teamsQueue,
+    consecutiveWins,
+    lastWinnerId,
     teamAssignments,
     config, setConfig,
     bolaoState,

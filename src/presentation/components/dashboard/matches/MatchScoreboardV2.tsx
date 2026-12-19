@@ -32,7 +32,7 @@ const blue  = '#00b4ff';
 
 const rotationLabel = (r?: string) => ({
   winner_stays: 'Ganhador Fica',
-  two_and_out:  'Jogou 2 Sai',
+  two_and_out:  'Ganhou 2, sai',
   goal_diff:    'Dif. de Gols',
 } as any)[r ?? ''] ?? '';
 

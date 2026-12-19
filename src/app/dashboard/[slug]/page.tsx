@@ -237,7 +237,7 @@ export default function DashboardSlugPage() {
         onClose={() => setNovaPartidaOpen(false)}
         onSuccess={(matchId) => {
           setNovaPartidaOpen(false);
-          router.push(`/dashboard/${slug}/matches`);
+          router.push(`/dashboard/${slug}/matches?match=${matchId}`);
         }}
       />
     </div>

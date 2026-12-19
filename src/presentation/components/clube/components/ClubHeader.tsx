@@ -114,9 +114,13 @@ export const ClubHeader: React.FC<Props> = ({
               marginTop: 6, background: `${gold}06`,
               border: `1px solid ${gold}20`, borderRadius: 8, overflow: 'hidden',
             }}>
-              {/* Header clicável */}
-              <button
+              {/* Header clicável (div: não pode haver <button> dentro de <button>) */}
+              <div
+                role="button"
+                tabIndex={0}
+                aria-expanded={rulesExpanded}
                 onClick={() => setRulesExpanded(e => !e)}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setRulesExpanded(v => !v); } }}
                 style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                   padding: '7px 10px', background: 'none', border: 'none', cursor: 'pointer', gap: 8 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -136,7 +140,7 @@ export const ClubHeader: React.FC<Props> = ({
                   <FontAwesomeIcon icon={rulesExpanded ? faChevronUp : faChevronDown}
                     style={{ fontSize: 8, color: `${gold}66` }} />
                 </div>
-              </button>
+              </div>
 
               {/* Texto inline (colapsável) */}
               {rulesExpanded && (

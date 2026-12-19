@@ -1,28 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0a1428"/>
-      <stop offset="1" stop-color="#020810"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.6">
-      <stop offset="0" stop-color="#ccff00" stop-opacity="0.14"/>
-      <stop offset="1" stop-color="#ccff00" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-
-  <!-- Fundo maskable -->
-  <rect width="512" height="512" fill="url(#bg)"/>
-  <rect width="512" height="512" fill="url(#glow)"/>
-
-  <!-- Campo minimalista + time posicionado -->
-  <g fill="none" stroke="#ccff00">
-    <rect x="146" y="96" width="220" height="320" rx="46" stroke-width="16" opacity="0.9"/>
-    <line x1="146" y1="256" x2="366" y2="256" stroke-width="11" opacity="0.5"/>
-    <circle cx="256" cy="256" r="44" stroke-width="11" opacity="0.5"/>
-  </g>
-  <g fill="#ccff00">
-    <circle cx="206" cy="330" r="20"/>
-    <circle cx="306" cy="330" r="20"/>
-    <circle cx="256" cy="378" r="20"/>
+  <!-- Partidas Pro: monograma P, barriga = círculo central do campo. Fundo cheio para ícone maskable. -->
+  <rect width="512" height="512" fill="#ccff00"/>
+  <g transform="translate(90 96) scale(5)">
+    <path d="M16 11h20.5a14.5 14.5 0 0 1 0 29H27v13H16z" fill="#07090c"/>
+    <rect x="10" y="24.2" width="46" height="2.6" fill="#ccff00"/>
+    <circle cx="36" cy="25.5" r="7" fill="#ccff00"/>
+    <circle cx="36" cy="25.5" r="2.4" fill="#07090c"/>
   </g>
 </svg>

@@ -4,6 +4,7 @@ import { faFutbol, faShuffle, faUsers, faClock, faMapPin, faArrowsRotate, faCale
 import { GameMode } from '@/core/entities/match';
 import { CreateMatchConfig, RotationRule } from './types';
 import { LocationInput } from './LocationInput';
+import { PLAY_MODES, modeInfo } from '@/core/services/gameModes';
 
 interface Props {
   cfg: CreateMatchConfig;
@@ -162,13 +163,18 @@ export const RachaoForm: React.FC<Props> = ({ cfg, set, onSubmit, mode = 'rachao
         {mode === 'rachao' && (
           <div>
             <label className={labelCls}>Modo do Jogo</label>
-            <select className={selectCls} value={cfg.game_mode}
-              onChange={e => set({ game_mode: e.target.value as GameMode })}>
-              <option value="Rachão"      className="bg-slate-900">Rachão (Vencedor Fica)</option>
-              <option value="Revezamento" className="bg-slate-900">Revezamento Dinâmico</option>
-              <option value="Dois ou Dez" className="bg-slate-900">Dois ou Dez</option>
-              <option value="Vira-Acaba"  className="bg-slate-900">Vira-Acaba</option>
+            <select className={selectCls} value={modeInfo(cfg.game_mode).mode}
+              onChange={e => {
+                const info = modeInfo(e.target.value);
+                set({ game_mode: info.mode as GameMode, duration: info.defaultDuration, goalLimit: info.defaultGoalLimit });
+              }}>
+              {PLAY_MODES.map(m => (
+                <option key={m.mode} value={m.mode} className="bg-slate-900">{m.label}</option>
+              ))}
             </select>
+            <p style={{ fontSize: 9, color: 'rgba(255,255,255,0.45)', marginTop: 5, lineHeight: 1.45, textTransform: 'none', fontWeight: 600 }}>
+              {modeInfo(cfg.game_mode).description}
+            </p>
           </div>
         )}
 
@@ -237,7 +243,11 @@ export const RachaoForm: React.FC<Props> = ({ cfg, set, onSubmit, mode = 'rachao
         </div>
 
         <div>
-          <label className={labelCls}>Limite Gols (0=sem limite)</label>
+          <label className={labelCls}>
+            {modeInfo(cfg.game_mode).goalEnd === 'vira_acaba' ? 'Acaba com (gols) · vira na metade'
+              : modeInfo(cfg.game_mode).goalEnd === 'goal_limit' ? 'Acaba com (gols)'
+              : 'Limite de gols (0 = sem limite)'}
+          </label>
           <input type="number" className={inputCls} value={cfg.goalLimit} min={0}
             onChange={e => set({ goalLimit: +e.target.value })} />
         </div>
@@ -265,15 +275,15 @@ export const RachaoForm: React.FC<Props> = ({ cfg, set, onSubmit, mode = 'rachao
       </div>
 
       {/* Regra de Rotação */}
-      {mode === 'rachao' && (
+      {mode === 'rachao' && modeInfo(cfg.game_mode).choosesRotation && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <div>
             <label className={labelCls}><FontAwesomeIcon icon={faArrowsRotate} className="mr-1" /> Regra de Rotação</label>
             <select className={selectCls} value={cfg.rotation_rule}
               onChange={e => set({ rotation_rule: e.target.value as RotationRule })}>
-              <option value="winner_stays"  className="bg-slate-900">Ganhador Fica (sempre)</option>
-              <option value="two_and_out"   className="bg-slate-900">Jogou 2 Sai</option>
-              <option value="goal_diff"     className="bg-slate-900">Diferença de Gols</option>
+              <option value="winner_stays"  className="bg-slate-900">Ganhador fica (sempre)</option>
+              <option value="two_and_out"   className="bg-slate-900">Ganhou 2 seguidas, sai</option>
+              <option value="goal_diff"     className="bg-slate-900">Só fica quem vence por X gols</option>
             </select>
           </div>
           {cfg.rotation_rule === 'goal_diff' && (

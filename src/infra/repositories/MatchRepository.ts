@@ -227,17 +227,26 @@ export class MatchRepository {
     return data;
   }
 
+  /** Grava a escalação de uma vez (um único upsert em vez de um por jogador). */
   async savePresenceBatch(matchId: string, playerTeams: { player_id: string; team: string }[]): Promise<void> {
-    for (const item of playerTeams) {
-      await supabase.from('match_presence').upsert(
-        {
-          match_id: matchId,
-          player_id: item.player_id,
-          team: item.team,
-          status: 'Confirmado',
-        },
-        { onConflict: 'match_id,player_id' }
-      );
+    if (playerTeams.length === 0) return;
+    const unique = new Map(playerTeams.map(item => [item.player_id, item]));
+    const rows = [...unique.values()].map(item => ({
+      match_id: matchId,
+      player_id: item.player_id,
+      team: item.team,
+      status: 'Confirmado',
+    }));
+    const { error } = await supabase
+      .from('match_presence')
+      .upsert(rows, { onConflict: 'match_id,player_id' });
+    if (error) {
+      // Fallback: alguns bancos antigos não têm a constraint única — grava um a um.
+      console.warn('[savePresenceBatch] upsert em lote falhou, tentando individual:', error.message);
+      for (const row of rows) {
+        const { error: e } = await supabase.from('match_presence').upsert(row, { onConflict: 'match_id,player_id' });
+        if (e) console.error('[savePresenceBatch]', row.player_id, e.message);
+      }
     }
   }
 

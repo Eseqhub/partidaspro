@@ -22,6 +22,20 @@ import { ActiveMatchSection } from './_components/ActiveMatchSection';
 import { FinishMatchOverlay } from './_components/FinishMatchOverlay';
 import { EventModal } from './_components/EventModal';
 import { MatchToast } from '@/presentation/components/dashboard/matches/MatchToast';
+import { modeInfo, rotationRuleFor } from '@/core/services/gameModes';
+import { requiredDiffToStay } from '@/core/services/rotation';
+
+/** Frase da regra do jogo que acabou: quem precisa de quanto para ficar. */
+function stayHint(m: ReturnType<typeof useMatchState>): string | null {
+  const side = m.lastWinnerId;
+  if (!side || m.teamsQueue.length === 0) return null;
+  const name = side === 'home' ? (m.config.homeTeamName || 'Time A') : (m.config.awayTeamName || 'Time B');
+  const rule = rotationRuleFor(m.config.game_mode, m.config.rotation_rule);
+  if (rule === 'revezamento') return `Revezamento: ${name} já jogou 2 seguidas e sai, seja qual for o placar.`;
+  if (rule === 'two_and_out' && m.consecutiveWins >= 1) return `${name} sai mesmo se ganhar (2ª vitória seguida).`;
+  const need = requiredDiffToStay(rule, m.consecutiveWins, m.config.rotation_goal_diff ?? 2);
+  return need > 0 ? `Para continuar em campo, ${name} precisava vencer por ${need} gol${need > 1 ? 's' : ''} ou mais.` : null;
+}
 
 export default function MatchPage() {
   const params = useParams();
@@ -67,6 +81,11 @@ export default function MatchPage() {
     onAssignPlayer: m.handleAssignPlayer,
     onConfirmTeams: m.handleConfirmTeams,
     onCancel: m.handleNewMatch,
+    gameMode: m.config.game_mode,
+    rotationRule: m.config.rotation_rule,
+    rotationGoalDiff: m.config.rotation_goal_diff,
+    goalLimit: m.config.goalLimit,
+    onChangeMode: (patch: Record<string, any>) => m.setConfig((prev: any) => ({ ...prev, ...patch })),
     matchConfig: {
       campo:    m.config.tipo_campo || m.config.sport_type,
       gameMode: m.config.game_mode,
@@ -157,6 +176,7 @@ export default function MatchPage() {
           matchRepo={m.matchRepo}
           toggleTimer={m.toggleTimer}
           setScore={m.setScore}
+          applyScoreChange={m.applyScoreChange}
           setTimer={m.setTimer}
           setStartTime={m.setStartTime}
           setAccumulatedTime={m.setAccumulatedTime}
@@ -215,7 +235,7 @@ export default function MatchPage() {
           homeTeamName={m.config.homeTeamName || 'Time A'}
           awayTeamName={m.config.awayTeamName || 'Time B'}
           onClose={() => m.setTieBreakOpen(false)}
-          onResolve={(winner) => { m.setTieBreakOpen(false); m.handleNextMatch(winner); }}
+          onResolve={(winner) => { m.setTieBreakOpen(false); m.handleNextMatch(winner, { tieBreak: true }); }}
         />
       )}
 
@@ -224,9 +244,13 @@ export default function MatchPage() {
         <NextTeamModal
           outgoingTeamName={m.nextTeamCtx.outgoingName}
           incomingTeam={m.nextTeamCtx.incomingTeam}
-          winnerTeam={m.nextTeamCtx.winnerResult === 'home' ? m.draftResult.homeTeam : m.draftResult.awayTeam}
-          winnerTeamName={m.nextTeamCtx.winnerResult === 'home' ? (m.config.homeTeamName || 'Time A') : (m.config.awayTeamName || 'Time B')}
-          availablePlayers={m.allPlayers.filter(p => m.selectedPlayerIds.includes(p.id))}
+          winnerTeam={m.nextTeamCtx.plan.incomingSide === 'home' ? m.nextTeamCtx.plan.away : m.nextTeamCtx.plan.home}
+          winnerTeamName={m.nextTeamCtx.plan.stayingSide
+            ? (m.nextTeamCtx.plan.stayingSide === 'home' ? (m.config.homeTeamName || 'Time A') : (m.config.awayTeamName || 'Time B'))
+            : 'Próximo da fila'}
+          winnerLeft={m.nextTeamCtx.plan.winnerLeft || m.nextTeamCtx.winnerResult === 'draw'}
+          borrowedIds={m.nextTeamCtx.plan.borrowed.map(p => p.id)}
+          availablePlayers={m.nextTeamCtx.plan.queue.flat()}
           playersPerTeam={m.config.playersPerTeam}
           onConfirm={m.confirmNextTeam}
           onCancel={() => m.setNextTeamCtx(null)}
@@ -246,6 +270,10 @@ export default function MatchPage() {
           computeScorers={m.computeScorers}
           onWinner={(winner) => m.handleNextMatch(winner)}
           onTieBreak={() => m.setTieBreakOpen(true)}
+          onDraw={() => m.handleNextMatch('draw')}
+          drawPolicy={modeInfo(m.config.game_mode).drawPolicy}
+          isBolao={!!m.bolaoState}
+          ruleHint={m.bolaoState ? null : stayHint(m)}
         />
       )}
 

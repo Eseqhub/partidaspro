@@ -1,3 +1,5 @@
+import { parseAppDate } from '../utils/date';
+
 export const WEEKDAY_NAMES = [
   'Domingo', 'Segunda-feira', 'Terça-feira',
   'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado',
@@ -32,7 +34,7 @@ export function calcNextDate(
   recorrencia: string,
   recorrenciaDia?: string | null,
 ): Date {
-  const base = new Date(lastDate + 'T12:00:00');
+  const base = parseAppDate(lastDate) ?? new Date();
   const dias = parseDias(recorrenciaDia);
 
   if (dias.length > 0) {

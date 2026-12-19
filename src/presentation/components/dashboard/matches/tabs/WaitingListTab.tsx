@@ -3,12 +3,21 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faUserGroup, faClock } from '@fortawesome/free-solid-svg-icons';
 import { GlassCard } from '@/presentation/components/ui/GlassCard';
 import { Player } from '@/core/entities/player';
+import { rotationRuleFor, modeInfo } from '@/core/services/gameModes';
 
 interface WaitingListTabProps {
   teamsQueue: Player[][];
   config: any;
   draftResult: any;
 }
+
+const RULE_TEXT: Record<string, (goals: number) => string> = {
+  winner_stays: () => 'Ganhador fica: quem vence continua em campo.',
+  two_and_out: () => 'Jogou 2 sai: o vencedor fica por até 2 partidas seguidas.',
+  goal_diff: (g) => `Diferença de gols: o vencedor só fica se ganhar por ${g} ou mais.`,
+  progressive_goal_diff: () => 'Desafio progressivo: 1ª vitória fica (empate vai para par ou ímpar ou pênalti); a 2ª seguida precisa de 2 gols de diferença, a 3ª de 3...',
+  revezamento: () => 'Revezamento: cada time joga 2 partidas seguidas e sai, ganhando ou perdendo.',
+};
 
 export const WaitingListTab: React.FC<WaitingListTabProps> = ({
   teamsQueue,
@@ -68,7 +77,9 @@ export const WaitingListTab: React.FC<WaitingListTabProps> = ({
           <div className="relative z-10">
             <h4 className="text-[9px] font-black text-primary uppercase tracking-[0.2em] mb-1">Regra de Revezamento</h4>
             <p className="text-[10px] font-bold text-white/60 uppercase leading-relaxed tracking-tight">
-              Modo Rachão Ativo: O time que ganhar fica em campo por até 2 partidas seguidas. O perdedor vai para o final da fila.
+              <span className="text-white/80">{modeInfo(config.game_mode).label}. </span>
+              {RULE_TEXT[rotationRuleFor(config.game_mode, config.rotation_rule)]?.(config.rotation_goal_diff ?? 2)}
+              {' '}Quem sai vai para o fim da fila; time incompleto é completado com quem saiu.
             </p>
           </div>
         </div>

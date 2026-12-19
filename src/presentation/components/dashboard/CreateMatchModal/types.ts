@@ -1,6 +1,6 @@
 import { MatchType, SportType, GameMode } from '@/core/entities/match';
 
-export type RotationRule = 'winner_stays' | 'two_and_out' | 'goal_diff';
+export type RotationRule = 'winner_stays' | 'two_and_out' | 'goal_diff' | 'progressive_goal_diff';
 
 export interface CreateMatchConfig {
   match_type: MatchType;

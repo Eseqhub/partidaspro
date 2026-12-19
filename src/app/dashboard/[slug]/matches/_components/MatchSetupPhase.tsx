@@ -3,6 +3,7 @@ import { Player } from '@/core/entities/player';
 import { Formation } from '@/presentation/components/dashboard/TacticalBoardV2/formations';
 import { AttendanceTab } from '@/presentation/components/dashboard/matches/tabs/AttendanceTab';
 import { TeamAssignmentTab, PlayerRole } from '@/presentation/components/dashboard/matches/tabs/TeamAssignmentTab';
+import { PLAY_MODES, modeInfo } from '@/core/services/gameModes';
 
 interface Props {
   matchType: 'rachao' | 'manual' | 'desafio';
@@ -32,6 +33,12 @@ interface Props {
   onAssignPlayer: (playerId: string, role: PlayerRole | null) => void;
   onConfirmTeams: () => void;
   onCancel: () => void;
+  /** Modo de jogo e regra de rotação, editáveis antes do sorteio. */
+  gameMode?: string;
+  rotationRule?: string;
+  rotationGoalDiff?: number;
+  goalLimit?: number;
+  onChangeMode?: (patch: { game_mode?: string; rotation_rule?: string; rotation_goal_diff?: number; goalLimit?: number; duration?: number }) => void;
 }
 
 export function MatchSetupPhase({
@@ -42,10 +49,63 @@ export function MatchSetupPhase({
   availableFormations, homeFormation, awayFormation,
   homeTeamName, awayTeamName, onSelectHomeFormation, onSelectAwayFormation,
   teamAssignments, onAssignPlayer, onConfirmTeams, onCancel,
-  matchConfig,
+  matchConfig, gameMode, rotationRule, rotationGoalDiff, goalLimit, onChangeMode,
 }: Props) {
+  const info = modeInfo(gameMode);
+  const sel: React.CSSProperties = {
+    width: '100%', padding: '10px 12px', background: 'rgba(0,0,0,0.4)', border: '1px solid rgba(255,255,255,0.1)',
+    color: '#fff', fontSize: 11, fontWeight: 800, outline: 'none', colorScheme: 'dark',
+  };
+  const lbl: React.CSSProperties = { display: 'block', fontSize: 8, fontWeight: 900, textTransform: 'uppercase',
+    letterSpacing: '0.2em', color: 'rgba(255,255,255,0.4)', marginBottom: 5 };
   return (
     <div className="space-y-4">
+
+      {/* Modo de jogo: ainda dá para trocar antes do sorteio */}
+      {matchType === 'rachao' && onChangeMode && (
+        <div style={{ padding: 12, border: '1px solid rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.02)', borderRadius: 10,
+          display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 10 }}>
+          <div>
+            <label style={lbl}>Modo de jogo</label>
+            <select style={sel} value={info.mode} aria-label="Modo de jogo"
+              onChange={e => {
+                const next = modeInfo(e.target.value);
+                onChangeMode({ game_mode: next.mode, goalLimit: next.defaultGoalLimit, duration: next.defaultDuration });
+              }}>
+              {PLAY_MODES.map(m => <option key={m.mode} value={m.mode}>{m.label}</option>)}
+            </select>
+          </div>
+          {info.choosesRotation && (
+            <div>
+              <label style={lbl}>Quando o vencedor sai</label>
+              <select style={sel} aria-label="Regra de rotação"
+                value={rotationRule === 'winner_stays' || rotationRule === 'goal_diff' ? rotationRule : 'two_and_out'}
+                onChange={e => onChangeMode({ rotation_rule: e.target.value })}>
+                <option value="winner_stays">Ganhador fica (sempre)</option>
+                <option value="two_and_out">Ganhou 2 seguidas, sai</option>
+                <option value="goal_diff">Só fica quem vence por X gols</option>
+              </select>
+            </div>
+          )}
+          {info.choosesRotation && rotationRule === 'goal_diff' && (
+            <div>
+              <label style={lbl}>Diferença mínima para ficar</label>
+              <input type="number" min={1} max={10} style={sel} value={rotationGoalDiff ?? 2}
+                onChange={e => onChangeMode({ rotation_goal_diff: Math.max(1, +e.target.value || 1) })} />
+            </div>
+          )}
+          {info.goalEnd !== 'none' && (
+            <div>
+              <label style={lbl}>{info.goalEnd === 'vira_acaba' ? 'Acaba com (gols) · vira na metade' : 'Acaba com (gols)'}</label>
+              <input type="number" min={1} max={20} style={sel} value={goalLimit || info.defaultGoalLimit}
+                onChange={e => onChangeMode({ goalLimit: Math.max(1, +e.target.value || 1) })} />
+            </div>
+          )}
+          <p style={{ gridColumn: '1 / -1', fontSize: 10, color: 'rgba(255,255,255,0.5)', lineHeight: 1.45, fontWeight: 600 }}>
+            {info.description}
+          </p>
+        </div>
+      )}
 
       {/* Resumo da configuração da partida */}
       {matchConfig && (matchConfig.campo || matchConfig.gameMode) && (

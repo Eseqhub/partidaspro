@@ -13,6 +13,10 @@ interface NextTeamModalProps {
   /** Time vencedor (permanece) */
   winnerTeam: Player[];
   winnerTeamName: string;
+  /** O vencedor também saiu (regra de revezamento ou empate) */
+  winnerLeft?: boolean;
+  /** Jogadores puxados de quem saiu para completar o time entrante */
+  borrowedIds?: string[];
   /** Jogadores disponíveis não escalados */
   availablePlayers: Player[];
   playersPerTeam: number;
@@ -25,6 +29,8 @@ export const NextTeamModal: React.FC<NextTeamModalProps> = ({
   incomingTeam: initialIncoming,
   winnerTeam,
   winnerTeamName,
+  winnerLeft = false,
+  borrowedIds = [],
   availablePlayers,
   playersPerTeam,
   onConfirm,
@@ -68,7 +74,11 @@ export const NextTeamModal: React.FC<NextTeamModalProps> = ({
             Confirmar Time Entrante
           </h2>
           <p style={{ fontSize: 9, color: 'rgba(255,255,255,0.4)', marginTop: 4, fontWeight: 700 }}>
-            <span style={{ color: '#ccff00' }}>{winnerTeamName}</span> permanece em campo · <span style={{ color: '#EF4444' }}>{outgoingTeamName}</span> sai
+            {winnerLeft ? (
+              <><span style={{ color: '#EF4444' }}>{outgoingTeamName}</span> saem · entram os próximos da fila</>
+            ) : (
+              <><span style={{ color: '#ccff00' }}>{winnerTeamName}</span> permanece em campo · <span style={{ color: '#EF4444' }}>{outgoingTeamName}</span> sai</>
+            )}
           </p>
         </div>
 
@@ -114,9 +124,12 @@ export const NextTeamModal: React.FC<NextTeamModalProps> = ({
                 }}>
                   <span style={{ flex: 1, fontSize: 10, fontWeight: 900, textTransform: 'uppercase', color: '#fff' }}>
                     {p.name}
+                    {borrowedIds.includes(p.id) && (
+                      <span style={{ marginLeft: 6, fontSize: 7, color: '#00b4ff', letterSpacing: '0.1em' }}>COMPLETOU</span>
+                    )}
                   </span>
                   <span style={{ fontSize: 7, color: 'rgba(255,255,255,0.3)', fontWeight: 700 }}>
-                    {p.positions?.[0] ?? '—'} · Nv {p.skill_level ?? Math.round((p.rating ?? 3) * 2)}
+                    {p.posicao_principal || p.positions?.[0] || '—'} · Nv {p.skill_level ?? Math.round((p.rating ?? 3) * 2)}
                   </span>
                   <button onClick={() => remove(p.id)} style={{
                     padding: '2px 6px', fontSize: 9, background: 'rgba(239,68,68,0.08)',
@@ -150,7 +163,7 @@ export const NextTeamModal: React.FC<NextTeamModalProps> = ({
                       {p.name}
                     </span>
                     <span style={{ fontSize: 7, color: 'rgba(255,255,255,0.25)', fontWeight: 700 }}>
-                      {p.positions?.[0] ?? '—'} · Nv {p.skill_level ?? Math.round((p.rating ?? 3) * 2)}
+                      {p.posicao_principal || p.positions?.[0] || '—'} · Nv {p.skill_level ?? Math.round((p.rating ?? 3) * 2)}
                     </span>
                   </button>
                 ))}

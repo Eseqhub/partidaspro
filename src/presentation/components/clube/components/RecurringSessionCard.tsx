@@ -5,6 +5,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faRotate, faCalendarCheck, faUserGroup, faChevronRight, faPlus, faMinus } from '@fortawesome/free-solid-svg-icons';
 import { supabase } from '@/infra/supabase/client';
 import { calcNextDate, fmtDate, toInputDate, labelDias } from '@/core/services/RecurrenceService';
+import { parseAppDate } from '@/core/utils/date';
 
 interface Player { id: string; name: string; positions: string[] }
 
@@ -107,7 +108,7 @@ export const RecurringSessionCard: React.FC<Props> = ({ match, groupId, groupSlu
     }
   };
 
-  const nextDateDisplay = fmtDate(new Date(nextDate + 'T12:00:00'));
+  const nextDateDisplay = fmtDate(parseAppDate(nextDate) ?? new Date());
 
   return (
     <div style={{
