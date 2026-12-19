@@ -20,6 +20,8 @@ export interface CreateMatchConfig {
   sessionEndTime: string;
   rotation_rule: RotationRule;
   rotation_goal_diff: number;
+  /** Até quantas horas antes do jogo o associado ainda tira a vaga de outro. */
+  priorityDeadlineHours?: number;
 }
 
 export type Step = 'choose' | 'rachao' | 'manual' | 'desafio';
@@ -44,9 +46,10 @@ export const DEFAULT_CFG: CreateMatchConfig = {
   stoppage: 0,
   goalLimit: 0,
   location: '',
-  date: new Date().toISOString().slice(0, 10),
+  date: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10),
   sessionStartTime: '08:00',
   sessionEndTime: '10:00',
   rotation_rule: 'two_and_out',
   rotation_goal_diff: 2,
+  priorityDeadlineHours: 2,
 };

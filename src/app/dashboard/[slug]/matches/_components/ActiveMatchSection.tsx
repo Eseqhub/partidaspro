@@ -1,4 +1,5 @@
 import { modeInfo } from '@/core/services/gameModes';
+import { AdjustTeamsModal } from '@/presentation/components/dashboard/matches/AdjustTeamsModal';
 import React from 'react';
 import { Player } from '@/core/entities/player';
 import { DraftResult } from '@/core/services/DraftService';
@@ -83,6 +84,8 @@ interface Props {
   supabase: any;
   // bolao
   bolaoState: BolaoState | null;
+  /** Ajuste manual dos times sorteados. */
+  onAdjustTeams?: (teams: Player[][]) => Promise<void>;
 }
 
 export function ActiveMatchSection({
@@ -99,8 +102,10 @@ export function ActiveMatchSection({
   handleElectMVP, mvpPlayerId,
   loading, handleSaveConfig, editorInput, setEditorInput, editors, setEditors,
   groupId, groupRepo, supabase,
-  bolaoState,
+  bolaoState, onAdjustTeams,
 }: Props) {
+  const [adjustOpen, setAdjustOpen] = React.useState(false);
+  const canAdjust = !!onAdjustTeams && !!draftResult && matchType !== 'desafio' && !bolaoState && userRole !== 'viewer';
   return (
     <>
       <ScoreboardV2
@@ -148,6 +153,24 @@ export function ActiveMatchSection({
         tabs={tabs}
         waitingCount={teamsQueue.length}
       />
+
+      {canAdjust && (
+        <div className="mt-4 flex justify-end">
+          <button onClick={() => setAdjustOpen(true)}
+            className="px-4 py-2.5 border border-white/15 text-white/70 hover:border-primary hover:text-primary text-[10px] font-black uppercase tracking-widest transition">
+            Ajustar times
+          </button>
+        </div>
+      )}
+      {canAdjust && (
+        <AdjustTeamsModal
+          open={adjustOpen}
+          onClose={() => setAdjustOpen(false)}
+          teams={[draftResult!.homeTeam, draftResult!.awayTeam, ...teamsQueue]}
+          teamNames={[config.homeTeamName || 'Time A', config.awayTeamName || 'Time B']}
+          onSave={onAdjustTeams!}
+        />
+      )}
 
       <div className="mt-8">
         {activeTab === 'bolao' && bolaoState && (

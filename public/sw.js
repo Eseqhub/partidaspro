@@ -1,5 +1,5 @@
 // Service Worker — Partidas Pro PWA
-const CACHE = 'partidas-pro-v2';
+const CACHE = 'partidas-pro-v3';
 
 // ── WEB PUSH ────────────────────────────────────────────────────────────────
 self.addEventListener('push', (event) => {
@@ -65,6 +65,8 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // Em desenvolvimento os arquivos do Next não mudam de nome: não guardar, senão serve código velho
+  if (self.location.hostname === 'localhost' || self.location.hostname === '127.0.0.1') return;
 
   // Navegação: network-first com fallback ao cache
   if (request.mode === 'navigate') {

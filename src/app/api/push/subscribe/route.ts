@@ -17,7 +17,7 @@ export async function POST(request: Request) {
       p256dh: subscription.keys.p256dh,
       auth: subscription.keys.auth,
       user_agent: userAgent ?? null,
-    }, { onConflict: 'endpoint' });
+    }, { onConflict: 'endpoint,group_id' });
     if (error) throw error;
 
     return Response.json({ ok: true });

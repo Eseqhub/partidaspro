@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { supabase } from '@/infra/supabase/client';
 import { Player } from '@/core/entities/player';
 import { Match, SportType, GameMode, MatchStatus, MatchType } from '@/core/entities/match';
@@ -17,6 +17,8 @@ import { PlayerRole } from '@/presentation/components/dashboard/matches/tabs/Tea
 import { EventType as CoreEventType } from '@/core/entities/match';
 import { enablePush, getPushPermission, sendPush } from '@/infra/services/pushClient';
 import { filterProfanity } from '@/core/services/profanityFilter';
+import { buildPresenceList, normalizeMemberType, matchStart, priorityDeadline } from '@/core/services/presenceQueue';
+import { announceMatch } from '@/infra/actions/presenceActions';
 
 const FIELD_TYPE_PPT: Record<string, number> = {
   'Futsal 5x5': 5, 'Society 6x6': 6, 'Society 7x7': 7, 'Campo 11x11': 11,
@@ -50,6 +52,10 @@ export function useMatchState(slug: string) {
   const [activeTab, setActiveTab] = useState<'attendance' | 'match' | 'stats' | 'settings' | 'bolao'>('attendance');
   const [allPlayers, setAllPlayers] = useState<Player[]>([]);
   const [selectedPlayerIds, setSelectedPlayerIds] = useState<string[]>([]);
+  /** Quando cada presente confirmou (ordem de chegada). */
+  const [presenceTimes, setPresenceTimes] = useState<Record<string, string>>({});
+  /** Início da partida agendada e prazo (horas antes) da prioridade dos associados. */
+  const [schedule, setSchedule] = useState<{ start: string | null; deadlineHours: number }>({ start: null, deadlineHours: 2 });
   const [draftResult, setDraftResult] = useState<DraftResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -386,16 +392,13 @@ export function useMatchState(slug: string) {
               duration:       sm.duration_minutes || prev.duration,
               goalLimit:      sm.goal_limit ?? prev.goalLimit,
               sport_type:     (sm.sport_type as SportType) || prev.sport_type,
-              playersPerTeam: FIELD_TYPE_PPT[sm.field_type || ''] ?? prev.playersPerTeam,
+              playersPerTeam: sm.max_players > 1 ? Math.round(sm.max_players / 2) : (FIELD_TYPE_PPT[sm.field_type || ''] ?? prev.playersPerTeam),
               tipo_campo:     sm.field_type || prev.tipo_campo,
               location:       sm.location || prev.location,
             }));
+            setSchedule({ start: matchStart(sm.date, sm.start_time)?.toISOString() ?? null, deadlineHours: sm.priority_deadline_hours ?? 2 });
             // Quem já confirmou presença pelo link entra marcado.
-            const presence = await matchRepo.getPresence(sm.id).catch(() => [] as any[]);
-            const confirmed = presence
-              .filter((p: any) => !p.status || p.status === 'Confirmado')
-              .map((p: any) => p.player_id).filter(Boolean);
-            setSelectedPlayerIds(confirmed);
+            await syncPresenceFromDb(sm.id);
             setSessionPhase('setup');
             setActiveTab('attendance');
           }
@@ -694,12 +697,118 @@ export function useMatchState(slug: string) {
     return Array.from(map.values()).sort((a, b) => b.goals - a.goals);
   };
 
+  /** Lê do banco quem confirmou presença (pelo link/app ou marcado aqui) e atualiza a chamada. */
+  async function syncPresenceFromDb(id: string, announce = false) {
+    const presence = await matchRepo.getPresence(id).catch(() => [] as any[]);
+    const confirmed = presence.filter((p: any) => (!p.status || p.status === 'Confirmado') && p.player_id);
+    const ids = confirmed.map((p: any) => p.player_id as string);
+    // jogador novo (cadastrou-se pelo link) ainda não está na lista do clube
+    const fresh = confirmed.map((p: any) => p.player).filter(Boolean) as Player[];
+    setAllPlayers(prev => {
+      const have = new Set(prev.map(p => p.id));
+      const add = fresh.filter(p => !have.has(p.id));
+      return add.length ? [...prev, ...add] : prev;
+    });
+    setPresenceTimes(prev => {
+      const next = { ...prev };
+      for (const p of confirmed) next[p.player_id] = p.confirmed_at ?? p.created_at ?? next[p.player_id] ?? new Date().toISOString();
+      return next;
+    });
+    setSelectedPlayerIds(prev => {
+      if (announce) {
+        const added = ids.filter(x => !prev.includes(x));
+        for (const pid of added) {
+          const name = confirmed.find((p: any) => p.player_id === pid)?.player?.name ?? 'Jogador';
+          pushNotification({ kind: 'event', title: `${name} confirmou`, subtitle: 'Presença confirmada pelo app', color: '#ccff00' });
+        }
+      }
+      return ids;
+    });
+  }
+
   const togglePlayerAttendance = async (id: string) => {
     const isPresent = selectedPlayerIds.includes(id);
     setSelectedPlayerIds(prev => isPresent ? prev.filter(pId => pId !== id) : [...prev, id]);
+    if (!isPresent) setPresenceTimes(prev => ({ ...prev, [id]: prev[id] ?? new Date().toISOString() }));
     if (matchId) {
       await matchRepo.setPlayerPresence(matchId, id, !isPresent).catch(console.error);
     }
+  };
+
+  // Chamada ao vivo: quem confirma pelo app/link aparece sozinho na lista.
+  useEffect(() => {
+    if (!matchId || sessionPhase !== 'setup' || status !== 'Agendada') return;
+    const ch = supabase
+      .channel(`chamada-${matchId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'match_presence', filter: `match_id=eq.${matchId}` },
+        () => { syncPresenceFromDb(matchId, true); })
+      // desconfirmação não chega como evento da presença (exclusão): cada mudança feita pelo
+      // jogador grava um aviso da partida, que serve de gatilho para reler a lista
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `match_id=eq.${matchId}` },
+        () => { syncPresenceFromDb(matchId, false); })
+      .subscribe();
+    return () => { supabase.removeChannel(ch); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matchId, sessionPhase, status]);
+
+  /** Presentes na ordem de prioridade (associados → pagantes → convidados; depois do prazo, por chegada). */
+  const presenceOrder = useMemo(() => {
+    const byId = new Map(allPlayers.map(p => [p.id, p]));
+    const start = schedule.start ? new Date(schedule.start) : null;
+    const deadline = priorityDeadline(start, schedule.deadlineHours);
+    const base = Date.now();
+    return buildPresenceList(
+      selectedPlayerIds.map((id, i) => {
+        const p = byId.get(id) as any;
+        return {
+          playerId: id,
+          type: normalizeMemberType(p?.member_type, p?.is_mensalista),
+          // sem horário salvo: mantém a ordem em que foi marcado
+          confirmedAt: presenceTimes[id] ?? new Date(base + i).toISOString(),
+        };
+      }),
+      Math.max(2, config.playersPerTeam * 2),
+      deadline,
+    );
+  }, [allPlayers, selectedPlayerIds, presenceTimes, schedule, config.playersPerTeam]);
+  const orderedSelectedIds = presenceOrder.items.map(i => i.playerId);
+
+  /**
+   * Criar partida: já grava o registro (data/hora) para os jogadores confirmarem pelo app
+   * e avisa todo o clube.
+   */
+  const openScheduledMatch = async (cfg: {
+    date: string; sessionStartTime: string; sessionEndTime?: string; playersPerTeam: number; location?: string;
+    game_mode?: string; sport_type?: string; deadlineHours?: number; duration?: number; goalLimit?: number;
+    homeTeamName?: string; awayTeamName?: string; homeColor?: string; awayColor?: string;
+  }) => {
+    if (!groupId) return null;
+    const start = matchStart(cfg.date, cfg.sessionStartTime);
+    const rec = await createMatchRecord({
+      date: (start ?? new Date()).toISOString(),
+      start_time: cfg.sessionStartTime || null, // hora local do clube (ver APP_TIMEZONE)
+      end_time: cfg.sessionEndTime || null,
+      max_players: cfg.playersPerTeam * 2,
+      location: cfg.location || null,
+      priority_deadline_hours: cfg.deadlineHours ?? 2,
+      // o config do estado ainda não foi atualizado neste clique: grava o que veio do formulário
+      ...(cfg.game_mode ? { game_mode: cfg.game_mode } : {}),
+      ...(cfg.sport_type ? { sport_type: cfg.sport_type } : {}),
+      ...(cfg.duration ? { duration_minutes: cfg.duration } : {}),
+      ...(cfg.goalLimit != null ? { goal_limit: cfg.goalLimit } : {}),
+      ...(cfg.homeTeamName ? { home_team_name: cfg.homeTeamName } : {}),
+      ...(cfg.awayTeamName ? { away_team_name: cfg.awayTeamName } : {}),
+      ...(cfg.homeColor ? { home_color: cfg.homeColor } : {}),
+      ...(cfg.awayColor ? { away_color: cfg.awayColor } : {}),
+      field_type: cfg.sport_type === 'Futsal' ? 'Futsal 5x5' : cfg.sport_type === 'Campo' ? 'Campo 11x11' : cfg.playersPerTeam <= 6 ? 'Society 6x6' : 'Society 7x7',
+    });
+    if (!rec) return null;
+    setMatchId(rec.id);
+    setStatus('Agendada');
+    setPresenceTimes({});
+    setSchedule({ start: start?.toISOString() ?? null, deadlineHours: cfg.deadlineHours ?? 2 });
+    announceMatch(rec.id).catch(() => {});
+    return rec;
   };
 
   const createMatchRecord = async (extraFields: Record<string, any> = {}) => {
@@ -783,12 +892,28 @@ export function useMatchState(slug: string) {
     ];
   };
 
+  /**
+   * Ajuste manual do sorteio pelo organizador. `teams` = [Time A, Time B, fila 1, fila 2...].
+   * Atualiza a tela e grava a escalação.
+   */
+  const applyAdjustedTeams = async (teams: Player[][]) => {
+    if (!draftResult) return;
+    const [homeTeam = [], awayTeam = [], ...rest] = teams;
+    const queue = rest.filter(t => t.length > 0);
+    setDraftResult(prev => prev ? {
+      ...prev, homeTeam, awayTeam, queue, allTeams: [homeTeam, awayTeam, ...queue], waitingList: queue.flat(),
+      homeRating: draftService.teamRating(homeTeam), awayRating: draftService.teamRating(awayTeam),
+    } : prev);
+    setTeamsQueue(queue);
+    if (matchId) await matchRepo.savePresenceBatch(matchId, buildPresencePayload(homeTeam, awayTeam, queue)).catch(console.error);
+  };
+
   const handleDraft = async () => {
     try {
       // Técnicos puros não entram no sorteio (técnico-jogador entra normal).
       // Ordem = ordem de chegada (ordem em que a presença foi marcada).
       const byId = new Map(allPlayers.map(p => [p.id, p]));
-      const realPlayers = selectedPlayerIds
+      const realPlayers = orderedSelectedIds
         .map(id => byId.get(id))
         .filter((p): p is Player => !!p && p.role !== 'tecnico');
       const stamp = Date.now();
@@ -1039,8 +1164,11 @@ export function useMatchState(slug: string) {
   };
 
   const handleNewMatch = async () => {
-    // Encerra a partida atual no banco para não reabrir ao recarregar
-    if (matchId) {
+    // Encerra a partida atual no banco para não reabrir ao recarregar.
+    // Exceção: chamada de partida agendada ainda sem sorteio. Sair dela não fecha as
+    // confirmações (o organizador volta depois por "Abrir chamada").
+    const stillOpenForRsvp = status === 'Agendada' && !draftResult && !bolaoState;
+    if (matchId && !stillOpenForRsvp) {
       await matchRepo.update(matchId, { status: 'Finalizada', timer_started_at: null }).catch(console.error);
     }
     setDraftResult(null);
@@ -1079,7 +1207,7 @@ export function useMatchState(slug: string) {
     // state
     activeTab, setActiveTab,
     allPlayers, setAllPlayers,
-    selectedPlayerIds, setSelectedPlayerIds,
+    selectedPlayerIds, setSelectedPlayerIds, presenceOrder, presenceTimes, schedule, openScheduledMatch,
     draftResult, setDraftResult,
     loading,
     isAddModalOpen, setIsAddModalOpen,
@@ -1105,7 +1233,7 @@ export function useMatchState(slug: string) {
     userRole,
     editorInput, setEditorInput,
     editors, setEditors,
-    teamsQueue,
+    teamsQueue, applyAdjustedTeams,
     consecutiveWins,
     lastWinnerId,
     teamAssignments,

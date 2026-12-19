@@ -1,270 +1,266 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { useParams, useSearchParams, useRouter } from 'next/navigation';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useParams } from 'next/navigation';
+import Link from 'next/link';
 import { supabase } from '@/infra/supabase/client';
-import { confirmPresenceLoggedIn, onboardAndConfirm } from '@/infra/actions/presenceActions';
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
-  faFutbol, faUser, faCheckCircle, faSpinner,
-  faShieldHalved, faChartSimple,
-} from '@fortawesome/free-solid-svg-icons';
-
-type ScreenState = 'loading' | 'logged-in' | 'onboarding' | 'success' | 'error';
+  getMyPresence, setMyPresence, getPresenceList, onboardAndConfirm, type MyPresence,
+} from '@/infra/actions/presenceActions';
+import { MEMBER_TYPES, type MemberType } from '@/core/services/presenceQueue';
+import { LogoMark } from '@/presentation/components/ui/Logo';
+import { MemberTypeBadge as TypeBadge } from '@/presentation/components/ui/MemberTypeBadge';
 
 const POSITIONS = ['G', 'ZAG', 'LD', 'LE', 'VOL', 'MC', 'MO', 'PE', 'PD', 'SA', 'CA'];
+const PHONE_KEY = 'pp_phone';
+
+type ListData = Awaited<ReturnType<typeof getPresenceList>>;
+type Mode = 'loading' | 'error' | 'ask' | 'me' | 'register';
+
+const fmtWhen = (iso: string | null) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const day = d.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' });
+  const h = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  return `${day.charAt(0).toUpperCase()}${day.slice(1)} · ${h}`;
+};
+
+const label = 'block text-[10px] font-black uppercase tracking-[0.2em] text-white/50 mb-1.5';
+const input = 'w-full bg-black/50 border border-white/15 px-3 py-3 text-white text-sm font-bold outline-none focus:border-primary transition-colors';
+const btnPrimary = 'w-full py-4 bg-primary text-black font-black uppercase text-xs tracking-widest disabled:opacity-50 hover:brightness-110 transition';
+const btnGhost = 'w-full py-3 border border-white/15 text-white/70 font-black uppercase text-[11px] tracking-widest hover:border-white/40 hover:text-white transition disabled:opacity-50';
 
 export default function ConfirmarPresencaPage() {
-  const params       = useParams();
-  const searchParams = useSearchParams();
-  const router       = useRouter();
+  const matchId = useParams().id as string;
 
-  const matchId = params.id as string;
-  const token   = searchParams.get('token') ?? '';
+  const [mode, setMode] = useState<Mode>('loading');
+  const [match, setMatch] = useState<any>(null);
+  const [list, setList] = useState<ListData | null>(null);
+  const [me, setMe] = useState<MyPresence | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [phone, setPhone] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
 
-  const [screen, setScreen]   = useState<ScreenState>('loading');
-  const [groupId, setGroupId] = useState('');
-  const [match, setMatch]     = useState<any>(null);
-  const [user, setUser]       = useState<any>(null);
+  // cadastro
+  const [name, setName] = useState('');
+  const [pos, setPos] = useState('SA');
+  const [skill, setSkill] = useState(5);
 
-  // Form de onboarding
-  const [name, setName]       = useState('');
-  const [pos, setPos]         = useState('SA');
-  const [skill, setSkill]     = useState(5);
-  const [submitting, setSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg]     = useState('');
-
-  useEffect(() => {
-    async function init() {
-      try {
-        // Busca dados da partida
-        const { data: m, error: mErr } = await supabase
-          .from('matches')
-          .select('*, group:groups(name, logo_url)')
-          .eq('id', matchId)
-          .single();
-
-        if (mErr || !m) { setScreen('error'); return; }
-        setMatch(m);
-        setGroupId(m.group_id);
-
-        // Verifica sessão
-        const { data: { user: u } } = await supabase.auth.getUser();
-        setUser(u);
-        setScreen(u ? 'logged-in' : 'onboarding');
-      } catch {
-        setScreen('error');
-      }
-    }
-    init();
+  const refreshList = useCallback(async () => {
+    try { setList(await getPresenceList(matchId)); } catch { /* ignore */ }
   }, [matchId]);
 
-  const handleLoggedInConfirm = async () => {
-    setSubmitting(true);
-    try {
-      const { data: player } = await supabase
-        .from('players')
-        .select('id')
-        .eq('group_id', groupId)
-        .limit(1)
-        .maybeSingle();
+  const who = useCallback(() => (token ? { accessToken: token } : { phone }), [token, phone]);
 
-      await confirmPresenceLoggedIn(matchId, player?.id ?? user.id);
-      setScreen('success');
-    } catch (err: any) {
-      setErrorMsg(err.message);
-    } finally { setSubmitting(false); }
-  };
+  useEffect(() => {
+    (async () => {
+      const { data: m } = await supabase.from('matches').select('*, group:groups!matches_group_id_fkey(name, logo_url, slug)').eq('id', matchId).maybeSingle();
+      if (!m) { setMode('error'); return; }
+      setMatch(m);
+      await refreshList();
 
-  const handleOnboard = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
-    const result = await onboardAndConfirm(matchId, groupId, { name, posicao_principal: pos, skill_level: skill });
-    if (result.success) { setScreen('success'); }
-    else { setErrorMsg(result.error ?? 'Erro ao confirmar.'); }
-    setSubmitting(false);
-  };
+      const { data: { session } } = await supabase.auth.getSession();
+      const savedPhone = (() => { try { return localStorage.getItem(PHONE_KEY) || ''; } catch { return ''; } })();
+      setPhone(savedPhone);
 
-  const blue = '#00b4ff';
-  const gold = '#d4a017';
-  const green = '#22c55e';
-
-  const panelStyle: React.CSSProperties = {
-    minHeight: '100dvh', display: 'flex', flexDirection: 'column',
-    alignItems: 'center', justifyContent: 'center', padding: '24px 16px',
-    background: 'linear-gradient(160deg,#020810 0%,#050e1f 100%)',
-    fontFamily: 'inherit',
-  };
-
-  const cardStyle: React.CSSProperties = {
-    width: '100%', maxWidth: 420, padding: 32,
-    background: 'rgba(255,255,255,0.03)',
-    border: `1px solid ${blue}22`,
-    boxShadow: `0 0 60px ${blue}11`,
-  };
-
-  const inputCls = 'w-full bg-black/40 border border-white/10 p-3 text-white text-xs font-bold uppercase tracking-wider outline-none focus:border-blue-500/50 transition-colors';
-  const labelCls = 'block text-[9px] font-black uppercase tracking-[0.25em] text-white/40 mb-1.5';
-
-  // ── LOADING ──────────────────────────────────────────────────
-  if (screen === 'loading') return (
-    <div style={panelStyle}>
-      <FontAwesomeIcon icon={faSpinner} spin className="text-3xl text-blue-400" />
-    </div>
-  );
-
-  // ── ERRO ─────────────────────────────────────────────────────
-  if (screen === 'error') return (
-    <div style={panelStyle}>
-      <div style={cardStyle} className="text-center">
-        <div className="text-4xl mb-4">⚠️</div>
-        <h1 className="text-white font-black uppercase text-lg mb-2">Partida não encontrada</h1>
-        <p className="text-white/40 text-xs">O link pode ter expirado ou ser inválido.</p>
-      </div>
-    </div>
-  );
-
-  // ── SUCESSO ───────────────────────────────────────────────────
-  if (screen === 'success') return (
-    <div style={panelStyle}>
-      <div style={{ ...cardStyle, textAlign: 'center', border: `1px solid ${green}33` }}>
-        <div style={{ width: 72, height: 72, borderRadius: '50%', background: `${green}18`,
-          border: `2px solid ${green}44`, display: 'flex', alignItems: 'center',
-          justifyContent: 'center', fontSize: 32, margin: '0 auto 24px' }}>
-          <FontAwesomeIcon icon={faCheckCircle} style={{ color: green }} />
-        </div>
-        <h1 className="text-white font-black uppercase text-xl mb-2">Presença Confirmada!</h1>
-        <p className="text-white/40 text-xs mb-6">
-          Você está na lista para a partida do {match?.group?.name ?? 'grupo'}.
-          O organizador irá sortear os times antes do jogo.
-        </p>
-        <div style={{ padding: '12px 16px', background: `${green}0a`, border: `1px solid ${green}20`, fontSize: 11, color: `${green}cc` }}>
-          🏆 Boa partida!
-        </div>
-      </div>
-    </div>
-  );
-
-  const matchDate = match?.date ? new Date(match.date).toLocaleDateString('pt-BR', { weekday:'long', day:'2-digit', month:'long' }) : '—';
-
-  // ── HEADER COMUM ─────────────────────────────────────────────
-  const MatchHeader = () => (
-    <div style={{ textAlign: 'center', marginBottom: 32 }}>
-      {match?.group?.logo_url
-        ? <img src={match.group.logo_url} alt="logo" style={{ width: 64, height: 64, borderRadius: '50%', objectFit: 'cover', margin: '0 auto 12px', border: `2px solid ${blue}44` }} />
-        : <div style={{ width: 64, height: 64, borderRadius: '50%', background: `${blue}15`, border: `2px solid ${blue}33`, margin: '0 auto 12px', display:'flex', alignItems:'center', justifyContent:'center', fontSize: 28 }}>
-            <FontAwesomeIcon icon={faFutbol} style={{ color: blue }} />
-          </div>
+      if (session?.access_token) {
+        setToken(session.access_token);
+        setUserEmail(session.user.email ?? null);
+        const r = await getMyPresence(matchId, { accessToken: session.access_token });
+        if (r.ok) { setMe(r); setMode('me'); return; }
+        setMode('register');
+        return;
       }
-      <p style={{ fontSize: 9, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.3em', color: blue, lineHeight: 1.2, marginBottom: 4 }}>
-        CONVITE DE PARTIDA
-      </p>
-      <h1 style={{ fontSize: 20, fontWeight: 900, color: '#fff', textTransform: 'uppercase', letterSpacing: '-0.02em', marginBottom: 4 }}>
-        {match?.group?.name ?? 'Partida'}
-      </h1>
-      <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)' }}>{matchDate}</p>
-    </div>
+      if (savedPhone) {
+        const r = await getMyPresence(matchId, { phone: savedPhone });
+        if (r.ok) { setMe(r); setMode('me'); return; }
+      }
+      setMode('ask');
+    })();
+  }, [matchId, refreshList]);
+
+  // lista ao vivo
+  useEffect(() => {
+    const ch = supabase
+      .channel(`presence-${matchId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'match_presence', filter: `match_id=eq.${matchId}` }, () => refreshList())
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `match_id=eq.${matchId}` }, () => refreshList())
+      .subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, [matchId, refreshList]);
+
+  const findByPhone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true); setMsg('');
+    const r = await getMyPresence(matchId, { phone });
+    setBusy(false);
+    if (r.ok) {
+      try { localStorage.setItem(PHONE_KEY, phone); } catch { /* ignore */ }
+      setMe(r); setMode('me');
+    } else if (r.needsRegister) {
+      setMsg('Não achamos esse telefone no clube. Confira o número ou faça seu cadastro abaixo.');
+    } else setMsg(r.error ?? 'Erro.');
+  };
+
+  const toggle = async (confirm: boolean) => {
+    setBusy(true); setMsg('');
+    const r = await setMyPresence(matchId, me?.playerId && !token && !phone ? { playerId: me.playerId } : who(), confirm);
+    setBusy(false);
+    if (r.ok) { setMe(r); refreshList(); } else setMsg(r.error ?? 'Não foi possível.');
+  };
+
+  const register = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!match) return;
+    setBusy(true); setMsg('');
+    const res = await onboardAndConfirm(matchId, match.group_id, {
+      name, posicao_principal: pos, skill_level: skill, email: userEmail ?? undefined, phone: phone || undefined,
+    });
+    if (!res.success || !res.playerId) { setBusy(false); setMsg(res.error ?? 'Erro ao cadastrar.'); return; }
+    try { if (phone) localStorage.setItem(PHONE_KEY, phone); } catch { /* ignore */ }
+    const r = await setMyPresence(matchId, { playerId: res.playerId }, true);
+    setBusy(false);
+    setMe(r.ok ? r : { ok: true, playerId: res.playerId, playerName: name, state: 'in' });
+    setMode('me');
+    refreshList();
+  };
+
+  if (mode === 'loading') return (
+    <Shell><p className="text-primary text-xs font-black uppercase tracking-[0.3em] animate-pulse text-center py-16">Carregando partida…</p></Shell>
+  );
+  if (mode === 'error') return (
+    <Shell>
+      <h1 className="text-white font-black uppercase text-xl mb-2">Partida não encontrada</h1>
+      <p className="text-white/50 text-sm">O link pode estar errado ou a partida foi apagada.</p>
+    </Shell>
   );
 
-  // ── USUÁRIO LOGADO ────────────────────────────────────────────
-  if (screen === 'logged-in') return (
-    <div style={panelStyle}>
-      <div style={cardStyle}>
-        <MatchHeader />
-        <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)', textAlign: 'center', marginBottom: 24 }}>
-          Você está logado como <strong style={{ color: '#fff' }}>{user?.email}</strong>.
-        </p>
-        {errorMsg && <p style={{ color: '#ef4444', fontSize: 11, marginBottom: 16, textAlign: 'center' }}>{errorMsg}</p>}
-        <button
-          onClick={handleLoggedInConfirm}
-          disabled={submitting}
-          style={{
-            width: '100%', padding: '16px 0', fontWeight: 900, fontSize: 12,
-            textTransform: 'uppercase', letterSpacing: '0.3em', border: 'none',
-            cursor: submitting ? 'wait' : 'pointer',
-            background: submitting ? 'rgba(34,197,94,0.3)' : `linear-gradient(135deg,${green},#16a34a)`,
-            color: '#000', transition: 'all .2s',
-          }}
-        >
-          {submitting
-            ? <FontAwesomeIcon icon={faSpinner} spin />
-            : <><FontAwesomeIcon icon={faCheckCircle} style={{ marginRight: 8 }} />CONFIRMAR PRESENÇA</>
-          }
-        </button>
-        <button
-          onClick={() => setScreen('onboarding')}
-          style={{ marginTop: 12, width: '100%', padding: '10px 0', background: 'none',
-            border: `1px solid rgba(255,255,255,0.1)`, color: 'rgba(255,255,255,0.4)',
-            fontSize: 9, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em', cursor: 'pointer' }}>
-          <FontAwesomeIcon icon={faUser} style={{ marginRight: 6 }} />
-          Entrar com outro perfil
-        </button>
-      </div>
-    </div>
-  );
+  const closed = match?.status && match.status !== 'Agendada';
+  const filled = Math.min(list?.items.length ?? 0, list?.slots ?? 0);
+  const deadlineTxt = list?.deadline ? new Date(list.deadline).toLocaleString('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : null;
 
-  // ── ONBOARDING (não logado) ───────────────────────────────────
   return (
-    <div style={panelStyle}>
-      <div style={cardStyle}>
-        <MatchHeader />
-        <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', textAlign: 'center', marginBottom: 24 }}>
-          Preencha seus dados para confirmar presença e entrar no sorteio de times.
-        </p>
+    <Shell>
+      {/* Cabeçalho da partida */}
+      <p className="text-[10px] font-black uppercase tracking-[0.3em] text-white/40">{match?.group?.name}</p>
+      <h1 className="text-white font-black uppercase text-2xl leading-tight mt-1">{fmtWhen(list?.start ?? null) || 'Próxima partida'}</h1>
+      <p className="text-white/60 text-sm mt-1">{[match?.modality || match?.game_mode, match?.location].filter(Boolean).join(' · ')}</p>
 
-        <form onSubmit={handleOnboard} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {/* Nome */}
-          <div>
-            <label className={labelCls}><FontAwesomeIcon icon={faUser} className="mr-1" /> Nome</label>
-            <input type="text" required value={name} onChange={e => setName(e.target.value)}
-              placeholder="SEU NOME..." className={inputCls} />
-          </div>
-
-          {/* Posição */}
-          <div>
-            <label className={labelCls}><FontAwesomeIcon icon={faShieldHalved} className="mr-1" /> Posição Principal</label>
-            <select value={pos} onChange={e => setPos(e.target.value)}
-              className={`${inputCls} appearance-none cursor-pointer`}>
-              {POSITIONS.map(p => (
-                <option key={p} value={p} className="bg-slate-900">{p}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Nível de habilidade */}
-          <div>
-            <label className={labelCls}>
-              <FontAwesomeIcon icon={faChartSimple} className="mr-1" />
-              Nível de Habilidade — <span style={{ color: gold }}>{skill}/10</span>
-            </label>
-            <input type="range" min={1} max={10} value={skill} onChange={e => setSkill(+e.target.value)}
-              style={{ width: '100%', accentColor: gold }} />
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 8, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>
-              <span>Iniciante</span><span>Intermediário</span><span>Expert</span>
-            </div>
-          </div>
-
-          {errorMsg && (
-            <p style={{ color: '#ef4444', fontSize: 11, textAlign: 'center' }}>{errorMsg}</p>
-          )}
-
-          <button
-            type="submit"
-            disabled={submitting || !name}
-            style={{
-              padding: '16px 0', fontWeight: 900, fontSize: 12, textTransform: 'uppercase',
-              letterSpacing: '0.3em', border: 'none', cursor: submitting ? 'wait' : 'pointer',
-              background: !name || submitting ? 'rgba(0,180,255,0.2)' : `linear-gradient(135deg,${blue},#0066cc)`,
-              color: '#fff', transition: 'all .2s', opacity: !name ? 0.5 : 1,
-            }}
-          >
-            {submitting
-              ? <FontAwesomeIcon icon={faSpinner} spin />
-              : <><FontAwesomeIcon icon={faCheckCircle} style={{ marginRight: 8 }} />CONFIRMAR PRESENÇA</>
-            }
-          </button>
-        </form>
+      <div className="mt-5 flex items-end justify-between border-y border-white/10 py-3">
+        <div>
+          <p className="text-[10px] font-black uppercase tracking-[0.2em] text-white/40">Vagas</p>
+          <p className="text-white font-black text-3xl tabular-nums">{filled}<span className="text-white/30">/{list?.slots ?? '–'}</span></p>
+        </div>
+        {(list?.waiting.length ?? 0) > 0 && (
+          <p className="text-right text-xs font-bold text-white/50">{list!.waiting.length} na espera</p>
+        )}
       </div>
-    </div>
+
+      {/* Situação / ação */}
+      <section className="mt-5">
+        {closed && <p className="text-sm font-bold text-white/60 mb-3">As confirmações desta partida já fecharam.</p>}
+
+        {mode === 'me' && me && (
+          <div>
+            <p className="text-white text-lg font-black">{me.playerName}</p>
+            <p className="text-[11px] font-black uppercase tracking-widest text-white/40 mb-4">
+              {MEMBER_TYPES[(me.memberType as MemberType) ?? 'pagante']?.label}
+            </p>
+            {me.state === 'in' && <Status tone="ok">Você está na vaga {me.position} de {me.slots}</Status>}
+            {me.state === 'waiting' && <Status tone="wait">Lista de espera · {me.position}º da fila. Você joga na fila do rachão e sobe se alguém desistir.</Status>}
+            {me.state === 'out' && <Status tone="off">Você ainda não confirmou.</Status>}
+
+            {!closed && (me.state === 'out'
+              ? <button className={btnPrimary} disabled={busy} onClick={() => toggle(true)}>{busy ? 'Confirmando…' : 'Confirmar presença'}</button>
+              : <button className={btnGhost} disabled={busy} onClick={() => toggle(false)}>{busy ? 'Saindo…' : 'Não vou mais (desconfirmar)'}</button>)}
+          </div>
+        )}
+
+        {mode === 'ask' && !closed && (
+          <div className="space-y-5">
+            <form onSubmit={findByPhone} className="space-y-3">
+              <label className={label}>Já jogo nesse clube: meu telefone</label>
+              <input className={input} inputMode="tel" placeholder="(66) 99999-9999" value={phone} onChange={e => setPhone(e.target.value)} />
+              <button className={btnPrimary} disabled={busy || phone.replace(/\D/g, '').length < 8}>{busy ? 'Procurando…' : 'Continuar'}</button>
+            </form>
+            <Link href={`/login?next=${encodeURIComponent(`/partida/${matchId}/confirmar`)}`} className={`${btnGhost} block text-center`}>
+              Entrar com minha conta
+            </Link>
+            <button className="w-full text-[11px] font-black uppercase tracking-widest text-primary/80 hover:text-primary" onClick={() => setMode('register')}>
+              Primeira vez no clube? Cadastre-se
+            </button>
+          </div>
+        )}
+
+        {mode === 'register' && !closed && (
+          <form onSubmit={register} className="space-y-4">
+            <p className="text-sm text-white/70">
+              {userEmail ? `Sua conta (${userEmail}) ainda não está no elenco do clube. ` : ''}Preencha para entrar na lista. Você entra como <b>convidado</b>; o organizador pode mudar depois.
+            </p>
+            <div><label className={label}>Nome</label><input className={input} required value={name} onChange={e => setName(e.target.value)} placeholder="Como te chamam no jogo" /></div>
+            <div><label className={label}>Telefone</label><input className={input} inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="(66) 99999-9999" /></div>
+            <div>
+              <label className={label}>Posição</label>
+              <select className={input} value={pos} onChange={e => setPos(e.target.value)} style={{ colorScheme: 'dark' }}>
+                {POSITIONS.map(p => <option key={p} value={p}>{p}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className={label}>Nível (1 a 10): {skill}</label>
+              <input type="range" min={1} max={10} value={skill} onChange={e => setSkill(+e.target.value)} className="w-full accent-[var(--primary)]" />
+            </div>
+            <button className={btnPrimary} disabled={busy || !name.trim()}>{busy ? 'Enviando…' : 'Cadastrar e confirmar'}</button>
+            {!userEmail && <button type="button" className={btnGhost} onClick={() => setMode('ask')}>Voltar</button>}
+          </form>
+        )}
+
+        {msg && <p className="mt-3 text-sm font-bold text-red-400">{msg}</p>}
+      </section>
+
+      {/* Lista ao vivo */}
+      {list && list.items.length > 0 && (
+        <section className="mt-8">
+          <h2 className="text-[10px] font-black uppercase tracking-[0.3em] text-white/40 mb-2">Quem confirmou</h2>
+          <ol className="border-t border-white/10">
+            {list.items.map((it, i) => (
+              <React.Fragment key={it.playerId}>
+                {i === list.slots && (
+                  <li className="py-2 text-[10px] font-black uppercase tracking-[0.3em] text-white/40 border-b border-white/10">Lista de espera</li>
+                )}
+                <li className={`flex items-center gap-3 py-2 border-b border-white/5 ${it.playerId === me?.playerId ? 'bg-primary/10' : ''}`}>
+                  <span className="w-6 text-right text-xs font-black tabular-nums text-white/40">{it.position}</span>
+                  <span className={`flex-1 text-sm font-bold ${it.inSlot ? 'text-white' : 'text-white/50'}`}>{list.names[it.playerId]}</span>
+                  <TypeBadge t={it.type} />
+                </li>
+              </React.Fragment>
+            ))}
+          </ol>
+          <p className="mt-3 text-[11px] text-white/40 leading-relaxed">
+            Associados têm prioridade{deadlineTxt ? ` até ${deadlineTxt}` : ''}; depois vale a ordem de chegada. Quem está na espera joga na fila do rachão.
+          </p>
+        </section>
+      )}
+    </Shell>
   );
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <main className="min-h-dvh bg-[#080808] flex justify-center px-4 py-8">
+      <div className="w-full max-w-md">
+        <Link href="/" className="inline-flex items-center gap-2 mb-6" aria-label="Partidas Pro">
+          <LogoMark size={28} />
+          <span className="text-white font-black uppercase tracking-tight text-sm">Partidas Pro</span>
+        </Link>
+        <div className="border border-white/10 bg-white/[0.02] p-6">{children}</div>
+      </div>
+    </main>
+  );
+}
+
+function Status({ tone, children }: { tone: 'ok' | 'wait' | 'off'; children: React.ReactNode }) {
+  const cls = tone === 'ok' ? 'border-primary text-primary' : tone === 'wait' ? 'border-amber-400 text-amber-300' : 'border-white/20 text-white/60';
+  return <p className={`border-l-4 ${cls} pl-3 py-1 text-sm font-bold mb-4`}>{children}</p>;
 }

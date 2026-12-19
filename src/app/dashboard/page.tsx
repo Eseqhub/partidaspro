@@ -12,6 +12,7 @@ import { faPlus, faShieldHalved, faUsers, faArrowRight } from '@fortawesome/free
 import Link from 'next/link';
 
 import { CreateGroupModal } from '@/presentation/components/dashboard/CreateGroupModal';
+import { UpcomingMatches } from '@/presentation/components/dashboard/upcoming/UpcomingMatches';
 
 export default function DashboardLobby() {
   const [groups, setGroups] = useState<Group[]>([]);
@@ -78,6 +79,8 @@ export default function DashboardLobby() {
             </Button>
         </div>
       </div>
+
+      <UpcomingMatches />
 
       {groups.length === 0 ? (
         <GlassCard className="p-16 text-center bg-black/40 border-white/5">

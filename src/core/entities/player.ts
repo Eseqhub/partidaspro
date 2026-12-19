@@ -22,5 +22,7 @@ export interface Player {
   positions: PlayerPositionV2[]; // Array de posições conforme fotos
   status: PlayerStatus;
   is_mensalista: boolean;
+  /** associado (prioridade na lista), pagante por jogo ou convidado */
+  member_type?: 'associado' | 'pagante' | 'convidado';
   created_at?: string;
 }

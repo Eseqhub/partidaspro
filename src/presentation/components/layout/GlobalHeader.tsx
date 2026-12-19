@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { NotificationBell } from './NotificationBell';
 import Link from 'next/link';
 import { Button } from '../ui/Button';
 import { supabase } from '@/infra/supabase/client';
@@ -75,6 +76,7 @@ export function GlobalHeader() {
                     <span className="text-[10px] font-bold text-white/60 lowercase">{playerName || user.email}</span>
                 </div>
                 <div className="w-px h-6 bg-white/10 mx-2 hidden sm:block" />
+                <NotificationBell />
                 <button 
                     onClick={handleLogout}
                     className="flex items-center justify-center w-10 h-10 border border-white/10 bg-white/5 text-white/40 hover:text-accent hover:border-accent/40 transition-all"

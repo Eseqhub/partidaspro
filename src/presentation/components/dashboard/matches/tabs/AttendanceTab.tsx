@@ -10,6 +10,8 @@ import { openWhatsApp } from '@/core/services/ShareService';
 import { faWhatsapp } from '@fortawesome/free-brands-svg-icons';
 import { Player } from '@/core/entities/player';
 import { Formation } from '@/presentation/components/dashboard/TacticalBoardV2/formations';
+import type { PresenceList } from '@/core/services/presenceQueue';
+import { MemberTypeBadge } from '@/presentation/components/ui/MemberTypeBadge';
 
 interface AttendanceTabProps {
   allPlayers: Player[];
@@ -36,6 +38,11 @@ interface AttendanceTabProps {
   awayTeamName?: string;
   onSelectHomeFormation?: (id: string) => void;
   onSelectAwayFormation?: (id: string) => void;
+  /** Presentes na ordem de prioridade (vagas + espera). */
+  presenceOrder?: PresenceList;
+  presenceTimes?: Record<string, string>;
+  scheduleStart?: string | null;
+  deadlineHours?: number;
 }
 
 export const AttendanceTab: React.FC<AttendanceTabProps> = ({
@@ -62,7 +69,19 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
   awayTeamName = 'Time B',
   onSelectHomeFormation,
   onSelectAwayFormation,
+  presenceOrder,
+  presenceTimes = {},
+  scheduleStart,
+  deadlineHours = 2,
 }) => {
+  const [copied, setCopied] = useState(false);
+  const confirmLink = matchId && typeof window !== 'undefined' ? `${window.location.origin}/partida/${matchId}/confirmar` : '';
+  const shareText = () => {
+    const when = scheduleStart
+      ? new Date(scheduleStart).toLocaleString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+      : '';
+    return `⚽ Partida${when ? ` ${when}` : ''} — ${playersPerTeam * 2} vagas.\nConfirme sua presença: ${confirmLink}`;
+  };
   const [addedToast, setAddedToast] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -100,34 +119,41 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
           <span className="text-[8px] font-bold uppercase tracking-widest text-white/20 text-center">Cadastro permanente no grupo</span>
         </button>
 
-        {/* Link RSVP */}
+        {/* Link de confirmação para o grupo */}
         <GlassCard className="p-4 md:p-6 border-white/5 bg-white/[0.02] flex flex-col justify-center rounded-xl">
-          <h3 className="text-white/40 font-black uppercase tracking-widest text-[9px] mb-3 flex items-center gap-2">
-            Link de Inscrição (RSVP)
-          </h3>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              id="rsvp-link"
-              readOnly
-              value={`${typeof window !== 'undefined' ? window.location.origin : ''}/${slug}/join${matchId ? `?matchId=${matchId}` : ''}`}
-              className="flex-1 bg-black/40 border border-white/10 p-3 text-[9px] font-mono text-primary/60 outline-none truncate min-w-0"
-            />
-            <Button
-              onClick={() => {
-                const link = (document.getElementById('rsvp-link') as HTMLInputElement).value;
-                navigator.clipboard.writeText(link);
-              }}
-              className="bg-primary/20 text-primary px-4 py-3 font-black uppercase text-[10px] border-none hover:bg-primary hover:text-black transition-all shrink-0"
-            >
-              COPIAR
-            </Button>
-          </div>
+          <h3 className="text-white/40 font-black uppercase tracking-widest text-[9px] mb-1">Link de confirmação</h3>
+          <p className="text-[10px] text-white/40 mb-3">Mande no grupo: quem confirmar aparece aqui sozinho, na ordem de prioridade.</p>
+          {confirmLink ? (
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input readOnly value={confirmLink}
+                className="flex-1 bg-black/40 border border-white/10 p-3 text-[9px] font-mono text-primary/70 outline-none truncate min-w-0" />
+              <Button
+                onClick={() => { navigator.clipboard.writeText(confirmLink); setCopied(true); setTimeout(() => setCopied(false), 1800); }}
+                className="bg-primary/20 text-primary px-4 py-3 font-black uppercase text-[10px] border-none hover:bg-primary hover:text-black transition-all shrink-0"
+              >
+                {copied ? 'COPIADO' : 'COPIAR'}
+              </Button>
+              <Button
+                onClick={() => openWhatsApp(shareText())}
+                className="bg-[#25D366]/15 text-[#25D366] px-4 py-3 font-black uppercase text-[10px] border-none hover:bg-[#25D366] hover:text-black transition-all shrink-0"
+              >
+                <FontAwesomeIcon icon={faWhatsapp} className="mr-1" /> ZAP
+              </Button>
+            </div>
+          ) : (
+            <p className="text-[10px] text-white/30">O link aparece assim que a partida é criada.</p>
+          )}
         </GlassCard>
       </div>
 
+      {presenceOrder && presenceOrder.items.length > 0 && (
+        <PresencePanel order={presenceOrder} players={allPlayers} times={presenceTimes}
+          slots={playersPerTeam * 2} scheduleStart={scheduleStart} deadlineHours={deadlineHours} />
+      )}
+
       <AttendanceSelector 
         allPlayers={allPlayers}
-        selectedPlayerIds={selectedPlayerIds}
+        selectedPlayerIds={presenceOrder ? presenceOrder.items.map(i => i.playerId) : selectedPlayerIds}
         onToggle={togglePlayerAttendance}
         onReorder={setSelectedPlayerIds}
       />
@@ -283,3 +309,47 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
     </div>
   );
 };
+
+/** Lista da chamada na ordem em que o sorteio vai usar: vagas (2 times que começam) e espera (fila). */
+function PresencePanel({ order, players, times, slots, scheduleStart, deadlineHours }: {
+  order: PresenceList; players: Player[]; times: Record<string, string>; slots: number;
+  scheduleStart?: string | null; deadlineHours: number;
+}) {
+  const byId = new Map(players.map(p => [p.id, p]));
+  const hhmm = (iso?: string) => iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+  const filled = Math.min(order.items.length, slots);
+  const deadline = scheduleStart ? new Date(new Date(scheduleStart).getTime() - deadlineHours * 3600_000) : null;
+  return (
+    <section className="border border-white/10 bg-white/[0.02] rounded-xl p-4 md:p-5">
+      <div className="flex items-end justify-between mb-3">
+        <div>
+          <h3 className="text-[10px] font-black uppercase tracking-[0.3em] text-white/50">Lista por prioridade</h3>
+          <p className="text-[10px] text-white/35 mt-0.5">
+            Associados → pagantes → convidados, por ordem de chegada{deadline ? `; prioridade até ${hhmm(deadline.toISOString())}` : ''}.
+          </p>
+        </div>
+        <p className="text-white font-black text-2xl tabular-nums leading-none">{filled}<span className="text-white/30">/{slots}</span></p>
+      </div>
+      <ol className="border-t border-white/10">
+        {order.items.map((it, i) => (
+          <React.Fragment key={it.playerId}>
+            {i === slots && (
+              <li className="py-2 text-[9px] font-black uppercase tracking-[0.3em] text-amber-300/80 border-b border-white/10">
+                Espera · joga na fila do rachão
+              </li>
+            )}
+            <li className="flex items-center gap-3 py-1.5 border-b border-white/5">
+              <span className="w-6 text-right text-[11px] font-black tabular-nums text-white/35">{it.position}</span>
+              <span className={`flex-1 truncate text-[12px] font-bold ${it.inSlot ? 'text-white' : 'text-white/50'}`}>
+                {byId.get(it.playerId)?.name ?? '—'}
+              </span>
+              {it.late && <span className="text-[8px] font-black uppercase tracking-widest text-white/35">após prazo</span>}
+              <span className="text-[9px] font-bold tabular-nums text-white/30 hidden sm:inline">{hhmm(times[it.playerId])}</span>
+              <MemberTypeBadge t={it.type} />
+            </li>
+          </React.Fragment>
+        ))}
+      </ol>
+    </section>
+  );
+}

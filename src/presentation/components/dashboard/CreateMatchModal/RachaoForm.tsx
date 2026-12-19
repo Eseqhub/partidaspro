@@ -184,6 +184,24 @@ export const RachaoForm: React.FC<Props> = ({ cfg, set, onSubmit, mode = 'rachao
             onChange={e => set({ playersPerTeam: +e.target.value })} />
         </div>
 
+        {/* Dia do jogo: os jogadores confirmam presença pelo app até lá */}
+        <div>
+          <label className={labelCls}><FontAwesomeIcon icon={faCalendarDays} className="mr-1" /> Dia do jogo</label>
+          <input type="date" className={inputCls} value={cfg.date}
+            onChange={e => set({ date: e.target.value })}
+            style={{ colorScheme: 'dark' }} />
+        </div>
+
+        <div>
+          <label className={labelCls}>Prioridade dos associados</label>
+          <select className={inputCls} value={cfg.priorityDeadlineHours ?? 2}
+            onChange={e => set({ priorityDeadlineHours: +e.target.value })} style={{ colorScheme: 'dark' }}>
+            {[0, 1, 2, 3, 6, 12, 24].map(h => (
+              <option key={h} value={h}>{h === 0 ? 'Até o início do jogo' : `Até ${h}h antes do jogo`}</option>
+            ))}
+          </select>
+        </div>
+
         {/* Horário da sessão */}
         <div>
           <label className={labelCls}><FontAwesomeIcon icon={faCalendarDays} className="mr-1" /> Início da sessão</label>

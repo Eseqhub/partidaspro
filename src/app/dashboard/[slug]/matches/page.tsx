@@ -61,6 +61,10 @@ export default function MatchPage() {
     matchId: m.matchId,
     allPlayers: m.allPlayers,
     selectedPlayerIds: m.selectedPlayerIds,
+    presenceOrder: m.presenceOrder,
+    presenceTimes: m.presenceTimes,
+    scheduleStart: m.schedule.start,
+    deadlineHours: m.schedule.deadlineHours,
     togglePlayerAttendance: m.togglePlayerAttendance,
     setIsAddModalOpen: m.setIsAddModalOpen,
     guestInput: m.guestInput,
@@ -150,6 +154,8 @@ export default function MatchPage() {
       {m.sessionPhase === 'idle' && (
         <MatchIdleState
           userRole={m.userRole}
+          groupId={m.groupId}
+          slug={slug}
           onCreateMatch={() => m.setIsCreateMatchModalOpen(true)}
         />
       )}
@@ -177,6 +183,7 @@ export default function MatchPage() {
           toggleTimer={m.toggleTimer}
           setScore={m.setScore}
           applyScoreChange={m.applyScoreChange}
+          onAdjustTeams={m.applyAdjustedTeams}
           setTimer={m.setTimer}
           setStartTime={m.setStartTime}
           setAccumulatedTime={m.setAccumulatedTime}
@@ -344,8 +351,16 @@ export default function MatchPage() {
             rotation_goal_diff:  cfg.rotation_goal_diff,
             sessionEndTime:      cfg.sessionEndTime,
           }));
-          // Nenhum jogador pré-selecionado: organizador marca manualmente quem está presente.
+          // Nenhum jogador pré-selecionado: quem confirmar pelo app entra sozinho na chamada.
           m.setSelectedPlayerIds([]);
+          if (cfg.match_type !== 'desafio') {
+            m.openScheduledMatch({
+              date: cfg.date, sessionStartTime: cfg.sessionStartTime, sessionEndTime: cfg.sessionEndTime,
+              playersPerTeam: cfg.playersPerTeam, location: cfg.location, deadlineHours: cfg.priorityDeadlineHours,
+              game_mode: cfg.game_mode, sport_type: cfg.sport_type, duration: cfg.duration, goalLimit: cfg.goalLimit,
+              homeTeamName: cfg.home_team_name, awayTeamName: cfg.away_team_name, homeColor: cfg.home_color, awayColor: cfg.away_color,
+            });
+          }
           m.setSessionPhase('setup');
           m.setActiveTab('attendance');
           m.setIsCreateMatchModalOpen(false);

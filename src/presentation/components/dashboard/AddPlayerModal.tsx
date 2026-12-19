@@ -68,6 +68,7 @@ export const AddPlayerModal: React.FC<AddPlayerModalProps> = ({
       positions,
       status: 'Ativo',
       is_mensalista: isMensalista,
+      member_type: isMensalista ? 'associado' : 'pagante',
       height: height ? parseFloat(height.replace(',', '.')) : undefined,
       weight: weight ? parseFloat(weight.replace(',', '.')) : undefined,
       preferred_foot: preferredFoot,

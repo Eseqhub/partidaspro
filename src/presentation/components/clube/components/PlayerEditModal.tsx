@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useCallback } from 'react';
+import { MEMBER_TYPES, normalizeMemberType, type MemberType } from '@/core/services/presenceQueue';
 import { Player, PlayerPositionV2 } from '@/core/entities/player';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -138,6 +139,7 @@ export const PlayerEditModal: React.FC<Props> = ({ player, isOwnerOrEditor, onCl
         rating:            form.skill_level ? Number(form.skill_level) / 2 : form.rating,
         status:            form.status,
         is_mensalista:     form.is_mensalista,
+        member_type:       normalizeMemberType(form.member_type, form.is_mensalista),
         nationality:       form.nationality,
         photo_url:         form.photo_url,
       };
@@ -291,12 +293,10 @@ export const PlayerEditModal: React.FC<Props> = ({ player, isOwnerOrEditor, onCl
                     border: `1px solid ${form.status === 'Ativo' ? green : 'rgba(255,255,255,0.08)'}22` }}>
                     {form.status}
                   </span>
-                  {form.is_mensalista && (
-                    <span style={{ fontSize: 9, fontWeight: 900, padding: '3px 8px',
-                      background: `${gold}12`, color: gold, border: `1px solid ${gold}25` }}>
-                      MENSALISTA
-                    </span>
-                  )}
+                  <span style={{ fontSize: 9, fontWeight: 900, padding: '3px 8px',
+                    background: `${gold}12`, color: gold, border: `1px solid ${gold}25` }}>
+                    {MEMBER_TYPES[normalizeMemberType(form.member_type, form.is_mensalista)].label.toUpperCase()}
+                  </span>
                 </div>
               </div>
             </div>
@@ -470,19 +470,26 @@ export const PlayerEditModal: React.FC<Props> = ({ player, isOwnerOrEditor, onCl
                   </span>
                 </button>
 
-                {/* Mensalista */}
-                <button onClick={() => set('is_mensalista', !form.is_mensalista)}
-                  style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px',
-                    background: form.is_mensalista ? `${gold}10` : 'rgba(255,255,255,0.03)',
-                    border: `1px solid ${form.is_mensalista ? gold : 'rgba(255,255,255,0.1)'}44`,
-                    cursor: 'pointer', transition: 'all .2s' }}>
-                  <FontAwesomeIcon icon={form.is_mensalista ? faToggleOn : faToggleOff}
-                    style={{ color: form.is_mensalista ? gold : 'rgba(255,255,255,0.3)', fontSize: 20 }} />
-                  <span style={{ fontSize: 10, fontWeight: 900, textTransform: 'uppercase',
-                    color: form.is_mensalista ? gold : 'rgba(255,255,255,0.4)' }}>
-                    {form.is_mensalista ? 'MENSALISTA' : 'AVULSO'}
+                {/* Tipo do jogador: define a prioridade na lista de presença */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <span style={{ fontSize: 9, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.2em', color: 'rgba(255,255,255,0.4)' }}>
+                    Tipo (prioridade na lista)
                   </span>
-                </button>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {(Object.keys(MEMBER_TYPES) as MemberType[]).map(t => {
+                      const on = normalizeMemberType(form.member_type, form.is_mensalista) === t;
+                      return (
+                        <button key={t} type="button"
+                          onClick={() => setForm(prev => ({ ...prev, member_type: t, is_mensalista: t === 'associado' }))}
+                          style={{ padding: '10px 14px', fontSize: 10, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.1em',
+                            background: on ? '#a3e635' : 'rgba(255,255,255,0.03)', color: on ? '#000' : 'rgba(255,255,255,0.55)',
+                            border: `1px solid ${on ? '#a3e635' : 'rgba(255,255,255,0.12)'}`, cursor: 'pointer' }}>
+                          {MEMBER_TYPES[t].label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </Section>
           )}

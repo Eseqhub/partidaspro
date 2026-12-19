@@ -26,7 +26,9 @@ export default function LoginPage() {
     try {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
-      router.push('/dashboard');
+      // volta para onde o jogador estava (ex.: confirmar presença); só caminhos internos
+      const next = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('next') : null;
+      router.push(next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard');
     } catch (err: any) {
       setError(err.message || 'E-mail ou senha incorretos.');
     } finally {

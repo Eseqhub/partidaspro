@@ -1,5 +1,5 @@
 import type { Player } from '../entities/player';
-import { draftTeams, playerStrength, averageStrength } from './teamDraft.ts';
+import { draftTeams, draftWithStarters, playerStrength, averageStrength } from './teamDraft.ts';
 
 export interface DraftResult {
   homeTeam: Player[];
@@ -33,7 +33,8 @@ export class DraftService {
    * Quem chegou por último (ordem da lista) forma o time parcial da fila.
    */
   balanceTeams(players: Player[], playersPerTeam = 7): DraftResult {
-    const { teams } = draftTeams(players, { playersPerTeam, mode: 'rachao' });
+    // os primeiros da lista (vagas) começam jogando; a espera forma a fila
+    const { teams } = draftWithStarters(players, { playersPerTeam, mode: 'rachao' });
     const [homeTeam = [], awayTeam = [], ...queue] = teams;
     return {
       homeTeam,

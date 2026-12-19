@@ -354,3 +354,23 @@ export function draftTeams(players: Player[], options: TeamDraftOptions): TeamDr
 export function averageStrength(team: Player[], now: Date = new Date()): number {
   return team.length ? team.reduce((s, p) => s + playerStrength(p, now), 0) / team.length : 0;
 }
+
+/**
+ * Rachão com lista de prioridade: os primeiros `2 × jogadores por time` da lista
+ * (as vagas) são sorteados nos 2 times que começam; quem está na espera forma os
+ * times da fila, também equilibrados entre si e na ordem da lista.
+ */
+export function draftWithStarters(players: Player[], options: TeamDraftOptions): TeamDraftResult {
+  const per = Math.max(1, Math.floor(options.playersPerTeam));
+  const seen = new Set<string>();
+  const list = players.filter(p => p && p.id && !seen.has(p.id) && seen.add(p.id));
+  if ((options.mode ?? 'rachao') !== 'rachao' || list.length <= per * 2) return draftTeams(list, options);
+
+  const head = draftTeams(list.slice(0, per * 2), { ...options, mode: 'rachao' });
+  const tail = draftTeams(list.slice(per * 2), { ...options, mode: 'rachao' });
+  // a espera pode ter menos de 2 times de gente: aí vira um time só (será completado)
+  const tailTeams = list.length - per * 2 <= per ? [tail.teams.flat()] : tail.teams;
+  const teams = [...head.teams, ...tailTeams].filter(t => t.length > 0);
+  const now = options.now ?? new Date();
+  return { teams, strengths: teams.map(t => t.reduce((s, p) => s + playerStrength(p, now), 0)) };
+}

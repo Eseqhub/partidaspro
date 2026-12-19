@@ -1,6 +1,7 @@
 import React from 'react';
 import { Player } from '@/core/entities/player';
 import { Formation } from '@/presentation/components/dashboard/TacticalBoardV2/formations';
+import type { PresenceList } from '@/core/services/presenceQueue';
 import { AttendanceTab } from '@/presentation/components/dashboard/matches/tabs/AttendanceTab';
 import { TeamAssignmentTab, PlayerRole } from '@/presentation/components/dashboard/matches/tabs/TeamAssignmentTab';
 import { PLAY_MODES, modeInfo } from '@/core/services/gameModes';
@@ -39,6 +40,10 @@ interface Props {
   rotationGoalDiff?: number;
   goalLimit?: number;
   onChangeMode?: (patch: { game_mode?: string; rotation_rule?: string; rotation_goal_diff?: number; goalLimit?: number; duration?: number }) => void;
+  presenceOrder?: PresenceList;
+  presenceTimes?: Record<string, string>;
+  scheduleStart?: string | null;
+  deadlineHours?: number;
 }
 
 export function MatchSetupPhase({
@@ -50,6 +55,7 @@ export function MatchSetupPhase({
   homeTeamName, awayTeamName, onSelectHomeFormation, onSelectAwayFormation,
   teamAssignments, onAssignPlayer, onConfirmTeams, onCancel,
   matchConfig, gameMode, rotationRule, rotationGoalDiff, goalLimit, onChangeMode,
+  presenceOrder, presenceTimes, scheduleStart, deadlineHours,
 }: Props) {
   const info = modeInfo(gameMode);
   const sel: React.CSSProperties = {
@@ -177,6 +183,10 @@ export function MatchSetupPhase({
           awayTeamName={awayTeamName}
           onSelectHomeFormation={onSelectHomeFormation}
           onSelectAwayFormation={onSelectAwayFormation}
+          presenceOrder={presenceOrder}
+          presenceTimes={presenceTimes}
+          scheduleStart={scheduleStart}
+          deadlineHours={deadlineHours}
         />
       )}
 

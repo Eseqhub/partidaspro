@@ -252,11 +252,11 @@ export class MatchRepository {
 
   async setPlayerPresence(matchId: string, playerId: string, confirmed: boolean): Promise<void> {
     if (confirmed) {
-      await supabase.from('match_presence').upsert({
-        match_id: matchId,
-        player_id: playerId,
-        status: 'Confirmado',
-      });
+      // marca a chegada; se já estava confirmado, mantém o horário original
+      await supabase.from('match_presence').upsert(
+        { match_id: matchId, player_id: playerId, status: 'Confirmado', confirmed_at: new Date().toISOString() },
+        { onConflict: 'match_id,player_id', ignoreDuplicates: true },
+      );
     } else {
       await supabase
         .from('match_presence')
