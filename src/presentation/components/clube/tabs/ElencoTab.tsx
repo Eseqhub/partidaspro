@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { normalizeMemberType } from '@/core/services/presenceQueue';
 import { Player } from '@/core/entities/player';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faSearch, faChartSimple, faPen, faUserPlus, faEye } from '@fortawesome/free-solid-svg-icons';
@@ -26,7 +27,7 @@ const POSITION_COLORS: Record<string, string> = {
 
 export const ElencoTab: React.FC<Props> = ({ players, groupId, onNavigate, onRefresh, isOwnerOrEditor = false }) => {
   const [search,        setSearch]        = useState('');
-  const [filter,        setFilter]        = useState<'todos' | 'Ativo' | 'Inativo' | 'mensalista'>('todos');
+  const [filter,        setFilter]        = useState<'todos' | 'Ativo' | 'Inativo' | 'associado' | 'pagante' | 'convidado'>('todos');
   const [sort,          setSort]          = useState<'nome' | 'skill' | 'cadastro'>('cadastro');
   const [editingPlayer, setEditingPlayer] = useState<Player | null>(null);
   const [localPlayers,  setLocalPlayers]  = useState<Player[]>(players);
@@ -36,10 +37,11 @@ export const ElencoTab: React.FC<Props> = ({ players, groupId, onNavigate, onRef
 
   const filtered = localPlayers
     .filter(p => {
-      const matchName   = p.name.toLowerCase().includes(search.toLowerCase());
+      const n = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const matchName   = n(p.name).includes(n(search));
       const matchFilter = filter === 'todos' ? true
-        : filter === 'mensalista' ? p.is_mensalista
-        : p.status === filter;
+        : filter === 'Ativo' || filter === 'Inativo' ? p.status === filter
+        : normalizeMemberType(p.member_type, p.is_mensalista) === filter;
       return matchName && matchFilter;
     })
     .sort((a, b) => {
@@ -103,14 +105,14 @@ export const ElencoTab: React.FC<Props> = ({ players, groupId, onNavigate, onRef
           </div>
 
           {/* Filtros status */}
-          {(['todos', 'Ativo', 'Inativo', 'mensalista'] as const).map(f => (
+          {(['todos', 'Ativo', 'Inativo', 'associado', 'pagante', 'convidado'] as const).map(f => (
             <button key={f} onClick={() => setFilter(f)}
               style={{ padding: '8px 12px', fontSize: 9, fontWeight: 900, textTransform: 'uppercase',
                 letterSpacing: '0.15em', border: `1px solid ${filter === f ? blue : 'rgba(255,255,255,0.08)'}`,
                 background: filter === f ? `${blue}15` : 'transparent',
                 color: filter === f ? blue : 'rgba(255,255,255,0.35)', cursor: 'pointer', transition: 'all .2s',
                 whiteSpace: 'nowrap' }}>
-              {f === 'todos' ? 'Todos' : f === 'mensalista' ? 'Mensalistas' : f}
+              {f === 'todos' ? 'Todos' : f === 'Ativo' ? 'Ativos' : f === 'Inativo' ? 'Inativos' : f === 'associado' ? 'Associados' : f === 'pagante' ? 'Pagantes' : 'Convidados'}
             </button>
           ))}
 

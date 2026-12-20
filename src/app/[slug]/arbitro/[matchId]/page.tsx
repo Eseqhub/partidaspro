@@ -1,6 +1,7 @@
 'use client';
 export const dynamic = 'force-dynamic';
 
+import { accessFor } from '@/core/services/clubAccess';
 import React, { useEffect, useState, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import { supabase } from '@/infra/supabase/client';
@@ -57,9 +58,9 @@ export default function ArbitroPage() {
       const group = await groupRepo.findBySlug(slug);
       if (!group || !user) { setDenied(true); setLoading(false); return; }
 
-      const isOwner  = group.owner_id === user.id;
-      const isEditor = isOwner ? true : await groupRepo.isEditor(group.id, user.email || '');
-      if (!isOwner && !isEditor) { setDenied(true); setLoading(false); return; }
+      // Dono, organizador, auxiliar ou apontador podem registrar os lances
+      const role = await groupRepo.getMyRole(group.id, group.owner_id, user).catch(() => null);
+      if (!accessFor(role).canScore) { setDenied(true); setLoading(false); return; }
 
       // Nome do árbitro: tenta casar pelo email no grupo
       const { data: players } = await supabase

@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faQrcode, faCopy, faCheck, faDivide, faMoneyBillWave, faSpinner } from '@fortawesome/free-solid-svg-icons';
-import { generatePixCode } from '@/core/services/PixService';
+import { generatePixCode, normalizePixKey, PIX_KEY_LABEL } from '@/core/services/PixService';
+import { PixQr } from '@/presentation/components/ui/PixQr';
 import { FinanceRepository } from '@/infra/repositories/FinanceRepository';
 import { MatchRepository } from '@/infra/repositories/MatchRepository';
 import { supabase } from '@/infra/supabase/client';
@@ -14,6 +15,8 @@ interface Props {
   groupName: string;
   players: Player[];
   onRefresh: () => void;
+  /** Chave salva nas configurações do clube */
+  pixKeyDefault?: string | null;
 }
 
 const green = '#22c55e';
@@ -30,12 +33,12 @@ const lbl: React.CSSProperties = {
   letterSpacing: '0.2em', color: 'rgba(255,255,255,0.35)', marginBottom: 5,
 };
 
-export const PixRateioPanel: React.FC<Props> = ({ groupId, groupName, onRefresh }) => {
+export const PixRateioPanel: React.FC<Props> = ({ groupId, groupName, onRefresh, pixKeyDefault }) => {
   const financeRepo = new FinanceRepository();
   const matchRepo = new MatchRepository();
 
   // ── PIX ───────────────────────────────────────────────────────────────
-  const [pixKey,  setPixKey]  = useState('');
+  const [pixKey,  setPixKey]  = useState(pixKeyDefault ?? '');
   const [pixName, setPixName] = useState(groupName);
   const [pixAmount, setPixAmount] = useState('');
   const [pixDesc, setPixDesc] = useState('Pelada');
@@ -47,7 +50,7 @@ export const PixRateioPanel: React.FC<Props> = ({ groupId, groupName, onRefresh 
       const saved = localStorage.getItem(`pix:${groupId}`);
       if (saved) {
         const o = JSON.parse(saved);
-        if (o.pixKey)  setPixKey(o.pixKey);
+        if (o.pixKey && !pixKeyDefault) setPixKey(o.pixKey);
         if (o.pixName) setPixName(o.pixName);
       }
     } catch {}
@@ -58,7 +61,7 @@ export const PixRateioPanel: React.FC<Props> = ({ groupId, groupName, onRefresh 
   };
 
   const amountNum = parseFloat(pixAmount.replace(',', '.'));
-  const pixCode = pixKey
+  const pixCode = pixKey && normalizePixKey(pixKey)
     ? generatePixCode({
         pixKey: pixKey.trim(),
         merchantName: pixName || groupName,
@@ -124,7 +127,7 @@ export const PixRateioPanel: React.FC<Props> = ({ groupId, groupName, onRefresh 
   const perHead  = totalNum > 0 && countNum > 0 ? totalNum / countNum : 0;
 
   // PIX com o valor POR JOGADOR (para a mensagem do WhatsApp)
-  const perHeadPixCode = pixKey && perHead > 0
+  const perHeadPixCode = pixKey && normalizePixKey(pixKey) && perHead > 0
     ? generatePixCode({ pixKey: pixKey.trim(), merchantName: pixName || groupName, amount: Number(perHead.toFixed(2)), description: 'Rateio da pelada' })
     : '';
 
@@ -193,6 +196,14 @@ export const PixRateioPanel: React.FC<Props> = ({ groupId, groupName, onRefresh 
             <label style={lbl}>Chave PIX</label>
             <input style={inp} value={pixKey} placeholder="CPF, e-mail, telefone..."
               onChange={e => { setPixKey(e.target.value); savePix(e.target.value, pixName); }} />
+            {pixKey.trim() && (() => {
+              const n = normalizePixKey(pixKey);
+              return (
+                <p style={{ fontSize: 10, marginTop: 6, color: n ? 'rgba(255,255,255,0.5)' : '#f87171' }}>
+                  {n ? `${PIX_KEY_LABEL[n.type]}: ${n.key}` : 'Chave não reconhecida. Confira o número.'}
+                </p>
+              );
+            })()}
           </div>
           <div>
             <label style={lbl}>Recebedor</label>
@@ -227,8 +238,14 @@ export const PixRateioPanel: React.FC<Props> = ({ groupId, groupName, onRefresh 
                 {copied ? 'Copiado!' : 'Copiar'}
               </button>
             </div>
+            <div style={{ marginTop: 12, display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+              <PixQr code={pixCode} size={168} />
+              <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)', maxWidth: 260, lineHeight: 1.5 }}>
+                Mostre o QR Code para quem vai pagar ou envie o código copia e cola. Qualquer app de banco lê os dois.
+              </p>
+            </div>
             <p style={{ fontSize: 8, color: 'rgba(255,255,255,0.3)', marginTop: 8, fontWeight: 700 }}>
-              📋 Copie e cole no app do banco, ou compartilhe no grupo do WhatsApp.
+              Copie e cole no app do banco, ou compartilhe no grupo do WhatsApp.
             </p>
           </div>
         ) : (

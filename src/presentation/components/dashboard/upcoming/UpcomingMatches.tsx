@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/infra/supabase/client';
 import { getMyUpcoming, setMyPresence, type UpcomingMatch } from '@/infra/actions/presenceActions';
-import { enablePush, getPushPermission, pushSupported } from '@/infra/services/pushClient';
+import { PushPrompt } from '@/presentation/components/ui/PushPrompt';
 
 const fmt = (iso: string | null) => {
   if (!iso) return 'Data a definir';
@@ -19,7 +19,6 @@ export function UpcomingMatches() {
   const [groupIds, setGroupIds] = useState<string[]>([]);
   const [token, setToken] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [push, setPush] = useState<string>('default');
 
   const load = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();
@@ -30,7 +29,7 @@ export function UpcomingMatches() {
     setGroupIds(r.groupIds);
   }, []);
 
-  useEffect(() => { load(); setPush(getPushPermission()); }, [load]);
+  useEffect(() => { load(); }, [load]);
 
   const toggle = async (m: UpcomingMatch, confirm: boolean) => {
     if (!token) return;
@@ -41,11 +40,6 @@ export function UpcomingMatches() {
     load();
   };
 
-  const activatePush = async () => {
-    let ok = false;
-    for (const g of groupIds) ok = (await enablePush(g)).ok || ok;
-    setPush(ok ? 'granted' : getPushPermission());
-  };
 
   if (!items || (items.length === 0 && groupIds.length === 0)) return null;
 
@@ -53,12 +47,9 @@ export function UpcomingMatches() {
     <section className="mb-14">
       <div className="flex items-end justify-between gap-4 mb-4">
         <h2 className="text-2xl font-black text-white uppercase tracking-tighter">Próximos jogos</h2>
-        {pushSupported() && push !== 'granted' && groupIds.length > 0 && (
-          <button onClick={activatePush} className="text-[10px] font-black uppercase tracking-widest text-primary border border-primary/40 px-3 py-2 hover:bg-primary hover:text-black transition">
-            {push === 'denied' ? 'Avisos bloqueados no navegador' : 'Ativar avisos no celular'}
-          </button>
-        )}
       </div>
+
+      <div className="mb-4"><PushPrompt groupIds={groupIds} compact /></div>
 
       {items.length === 0 ? (
         <p className="text-white/40 text-sm border border-white/10 p-6">Nenhuma partida aberta para confirmação nos seus clubes.</p>

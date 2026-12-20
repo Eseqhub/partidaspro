@@ -1,10 +1,11 @@
 'use client';
 
+import { ClubGate } from '@/presentation/components/clube/ClubGate';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { createInventoryItem, listInventory, moveInventory, InventoryItem } from '@/infra/actions/inventoryActions';
 
-export default function EstoquePage() {
+function EstoquePageInner() {
   const params = useParams();
   const slug = params.slug as string;
   const [groupId, setGroupId] = useState('');
@@ -136,5 +137,15 @@ export default function EstoquePage() {
         </section>
       </div>
     </main>
+  );
+}
+
+
+export default function EstoquePage() {
+  const { slug } = useParams<{ slug: string }>();
+  return (
+    <ClubGate slug={slug} allow={a => a.canManageMatches || a.canManageFinance} what="O estoque de materiais fica com o dono, organizadores, auxiliares e tesoureiro.">
+      <EstoquePageInner />
+    </ClubGate>
   );
 }

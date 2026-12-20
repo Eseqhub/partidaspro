@@ -1,5 +1,6 @@
 'use client';
 
+import { accessFor, ROLE_INFO, type ClubAccess } from '@/core/services/clubAccess';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { supabase } from '@/infra/supabase/client';
@@ -47,6 +48,7 @@ export default function DashboardSlugPage() {
   const [tab,      setTab]      = useState<Tab>('overview');
   const [isOwner,  setIsOwner]  = useState(false);
   const [canManage, setCanManage] = useState(false);
+  const [access, setAccess] = useState<ClubAccess>(accessFor(null));
   const [pendingRequests, setPendingRequests] = useState<JoinRequest[]>([]);
   const [currentUserName, setCurrentUserName] = useState('');
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -96,17 +98,13 @@ export default function DashboardSlugPage() {
         || '';
       setCurrentUserName(displayName);
 
-      // Admin delegado tem acesso total igual ao dono
-      const adminRole = !owner && user?.email
-        ? await groupRepo.isAdmin(g.id, user.email).catch(() => false)
-        : false;
-      const effectiveOwner = owner || adminRole;
-      setIsOwner(effectiveOwner);
-
-      // Editor delegado pode gerenciar partidas e solicitações
-      const editor = effectiveOwner ? true : !!(user?.email && await groupRepo.isEditor(g.id, user.email).catch(() => false));
-      setCanManage(effectiveOwner || editor);
-      if (owner || editor) {
+      // Função da conta no clube decide o que ela vê e pode alterar
+      const role = await groupRepo.getMyRole(g.id, g.owner_id, user ?? null).catch(() => null);
+      const acc = accessFor(role);
+      setAccess(acc);
+      setIsOwner(acc.isAdmin);
+      setCanManage(acc.canManageMatches);
+      if (acc.canManageMatches) {
         const reqs = await joinRepo.findPendingByGroup(g.id).catch(() => []);
         setPendingRequests(reqs);
       }
@@ -185,10 +183,22 @@ export default function DashboardSlugPage() {
         <ClubHeader
           group={group} players={players} summary={summary} isOwner={isOwner}
           canManage={canManage} onOpenSettings={openSettings}
+          roleLabel={access.role ? ROLE_INFO[access.role].label : null}
           currentUserName={currentUserName}
           copied={copied} linkLoading={linkLoading}
           onCopyLink={handleCopyLink} onNavigate={router.push}
         />
+
+        {/* Partida rolando: atalho para a súmula (quem pode registrar lances) */}
+        {access.canScore && matches.filter((m: any) => m.status === 'Em curso' || m.status === 'Pausada').slice(0, 1).map((m: any) => (
+          <div key={m.id} className="mt-8 flex flex-col sm:flex-row sm:items-center gap-3 border border-primary/30 bg-primary/[0.04] p-4">
+            <div className="flex-1">
+              <p className="text-[10px] font-black uppercase tracking-[0.25em] text-primary">Partida rolando agora</p>
+              <p className="text-white font-black uppercase">{m.home_team_name || 'Time A'} {m.home_score ?? 0} × {m.away_score ?? 0} {m.away_team_name || 'Time B'}</p>
+            </div>
+            <a href={`/${group.slug}/arbitro/${m.id}`} className="px-5 py-3 bg-primary text-black text-xs font-black uppercase tracking-widest text-center">Abrir súmula</a>
+          </div>
+        ))}
 
         {/* Solicitações de entrada pendentes (dono/editor) */}
         {canManage && pendingRequests.length > 0 && (
@@ -199,7 +209,7 @@ export default function DashboardSlugPage() {
 
         {/* Tabs */}
         <div ref={tabsRef} className="flex gap-1 mt-8 mb-8 border-b border-white/5 overflow-x-auto scroll-mt-4">
-          {TABS.filter(t => t.id !== 'configuracoes' || canManage).map(t => (
+          {TABS.filter(t => t.id !== 'configuracoes' || access.isAdmin).map(t => (
             <button key={t.id} onClick={() => setTab(t.id)}
               className={`flex items-center gap-2 px-5 py-3 text-[10px] font-black uppercase tracking-widest whitespace-nowrap transition-all border-b-2 -mb-[1px] ${
                 tab === t.id ? 'border-primary text-primary' : 'border-transparent text-white/30 hover:text-white/60'
@@ -212,9 +222,9 @@ export default function DashboardSlugPage() {
 
         {/* Conteúdo */}
         {tab === 'overview'      && <OverviewTab      group={group} players={players} finances={finances} summary={summary} matches={matches} onCopyLink={handleCopyLink} onNavigate={router.push} />}
-        {tab === 'elenco'        && <ElencoTab        players={players} groupId={group.id} onNavigate={router.push} onRefresh={load} />}
-        {tab === 'financeiro'    && <FinancesTab      finances={finances} summary={summary} groupId={group.id} groupName={group.name} players={players} monthlyFeeDefault={group.monthly_fee} pixKeyDefault={group.pix_key} onRefresh={load} />}
-        {tab === 'configuracoes' && <ClubSettingsTab  group={group} editors={editors} isOwner={isOwner} canManage={canManage} groupId={group.id} groupRepo={groupRepo} supabase={supabase} onSave={handleSaveGroup} />}
+        {tab === 'elenco'        && <ElencoTab        players={players} groupId={group.id} onNavigate={router.push} onRefresh={load} isOwnerOrEditor={access.canManageRoster} />}
+        {tab === 'financeiro'    && <FinancesTab      finances={finances} summary={summary} groupId={group.id} groupName={group.name} players={players} monthlyFeeDefault={group.monthly_fee} pixKeyDefault={group.pix_key} onRefresh={load} canEdit={access.canManageFinance} />}
+        {tab === 'configuracoes' && <ClubSettingsTab  group={group} editors={editors} isOwner={isOwner} isRealOwner={access.role === 'owner'} canManage={access.isAdmin} onRolesChanged={load} groupId={group.id} groupRepo={groupRepo} supabase={supabase} onSave={handleSaveGroup} />}
 
         <div className="text-center mt-16 space-y-3">
           <button

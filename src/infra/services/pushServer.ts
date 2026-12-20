@@ -40,7 +40,7 @@ export async function sendPushToGroup(
   await Promise.all([...unique.values()].map(async (s: any) => {
     if (excludeEndpoint && s.endpoint === excludeEndpoint) return;
     try {
-      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, body);
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, body, { TTL: 60 * 60 * 12, urgency: 'high' });
     } catch (err: any) {
       if (err?.statusCode === 404 || err?.statusCode === 410) stale.push(s.endpoint);
     }

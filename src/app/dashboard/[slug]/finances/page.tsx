@@ -1,6 +1,7 @@
 'use client';
 export const dynamic = 'force-dynamic';
 
+import { ClubGate } from '@/presentation/components/clube/ClubGate';
 import React, { useState, useEffect } from 'react';
 import { GlassCard } from '@/presentation/components/ui/GlassCard';
 import { Wallet, TrendingUp, TrendingDown, Clock, CheckCircle2, Plus, MoreVertical, Trash2, Edit2 } from 'lucide-react';
@@ -11,7 +12,7 @@ import { GroupRepository } from '@/infra/repositories/GroupRepository';
 import { useParams, useRouter } from 'next/navigation';
 import { ManageTransactionModal } from '@/presentation/components/dashboard/ManageTransactionModal';
 
-export default function FinancePage() {
+function FinancePageInner() {
   const params = useParams();
   const router = useRouter();
   const slug = params.slug as string;
@@ -229,4 +230,14 @@ function TransactionLine({ transaction: t, onDelete, onEdit, onToggleStatus }: a
             </div>
         </GlassCard>
     );
+}
+
+
+export default function FinancePage() {
+  const { slug } = useParams<{ slug: string }>();
+  return (
+    <ClubGate slug={slug} allow={a => a.canManageFinance} what="As finanças do clube ficam com o dono, os organizadores e o tesoureiro.">
+      <FinancePageInner />
+    </ClubGate>
+  );
 }

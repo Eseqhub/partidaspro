@@ -1,5 +1,6 @@
 'use server';
 
+import { accessFor, normalizeRole } from '@/core/services/clubAccess';
 import { supabase } from '@/infra/supabase/client';
 import { randomBytes } from 'crypto';
 import { createClient } from '@supabase/supabase-js';
@@ -320,11 +321,12 @@ export async function getMyUpcoming(accessToken: string): Promise<{ upcoming: Up
     // group_roles só é visível para o próprio e-mail: consulta com o login do usuário
     createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
       global: { headers: { Authorization: `Bearer ${accessToken}` } }, auth: { persistSession: false },
-    }).from('group_roles').select('group_id').ilike('user_email', user.email),
+    }).from('group_roles').select('group_id, role').ilike('user_email', user.email),
   ]);
   const playerByGroup = new Map((mine.data ?? []).map((p: any) => [p.group_id, p.id]));
-  const orgGroups = new Set([...(owned.data ?? []).map((g: any) => g.id), ...(roles.data ?? []).map((r: any) => r.group_id)]);
-  const groupIds = [...new Set([...playerByGroup.keys(), ...orgGroups])];
+  const orgGroups = new Set([...(owned.data ?? []).map((g: any) => g.id), ...(roles.data ?? []).filter((r: any) => accessFor(normalizeRole(r.role)).canManageMatches).map((r: any) => r.group_id)]);
+  const memberGroups = new Set((roles.data ?? []).map((r: any) => r.group_id));
+  const groupIds = [...new Set([...playerByGroup.keys(), ...orgGroups, ...memberGroups])];
   if (!groupIds.length) return { upcoming: [], groupIds };
 
   const { data: matches } = await supabase

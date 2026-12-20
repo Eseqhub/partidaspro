@@ -114,9 +114,12 @@ export default function StatsPage() {
           const homeWon = match.home_score > match.away_score;
           const awayWon = match.away_score > match.home_score;
           const isDraw  = match.home_score === match.away_score;
-          if ((p.team === 'home' && homeWon) || (p.team === 'away' && awayWon)) s.wins++;
-          else if (isDraw) s.draws++;
-          else s.losses++;
+          // Quem ficou na fila (queue-*) participou, mas não jogou esse placar: sem V/E/D
+          if (p.team === 'home' || p.team === 'away') {
+            if ((p.team === 'home' && homeWon) || (p.team === 'away' && awayWon)) s.wins++;
+            else if (isDraw) s.draws++;
+            else s.losses++;
+          }
         }
       });
 

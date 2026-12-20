@@ -29,6 +29,8 @@ interface Props {
   monthlyFeeDefault?: number;
   pixKeyDefault?: string | null;
   onRefresh: () => void;
+  /** Dono, organizador ou tesoureiro. Os demais só veem o resumo. */
+  canEdit?: boolean;
 }
 
 function FinanceCard({ label, value, sub, color, icon }: { label: string; value: string; sub: string; color: string; icon: any }) {
@@ -44,7 +46,7 @@ function FinanceCard({ label, value, sub, color, icon }: { label: string; value:
   );
 }
 
-export const FinancesTab: React.FC<Props> = ({ finances, summary, groupId, groupName = 'Pelada', players = [], monthlyFeeDefault, pixKeyDefault, onRefresh }) => {
+export const FinancesTab: React.FC<Props> = ({ finances, summary, groupId, groupName = 'Pelada', players = [], monthlyFeeDefault, pixKeyDefault, onRefresh, canEdit = false }) => {
   const [subTab, setSubTab] = useState<'geral' | 'mensalistas' | 'cobrancas' | 'pendencias'>('geral');
   const [currentDate, setCurrentDate] = useState(new Date());
   
@@ -247,6 +249,19 @@ export const FinancesTab: React.FC<Props> = ({ finances, summary, groupId, group
     finally { setGenerating(false); }
   };
 
+  if (!canEdit) return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+        <FinanceCard label="Saldo do clube" value={`R$${Math.abs(summary.balance).toFixed(2)}`} sub={summary.balance >= 0 ? 'saldo positivo' : 'déficit'} color={summary.balance >= 0 ? green : red} icon={faWallet} />
+        <FinanceCard label="Recebido" value={`R$${summary.received.toFixed(2)}`} sub="total confirmado" color={green} icon={faCircleCheck} />
+        <FinanceCard label="Despesas" value={`R$${summary.expense.toFixed(2)}`} sub="total de saídas" color={red} icon={faArrowTrendDown} />
+      </div>
+      <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)', border: '1px solid rgba(255,255,255,0.08)', padding: 16 }}>
+        Lançamentos, mensalidades e cobranças Pix ficam com o dono, os organizadores e o tesoureiro do clube.
+      </p>
+    </div>
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
       
@@ -271,7 +286,7 @@ export const FinancesTab: React.FC<Props> = ({ finances, summary, groupId, group
       </div>
 
       {subTab === 'cobrancas' && (
-        <PixRateioPanel groupId={groupId} groupName={groupName} players={players} onRefresh={onRefresh} />
+        <PixRateioPanel groupId={groupId} groupName={groupName} players={players} onRefresh={onRefresh} pixKeyDefault={pixKeyDefault} />
       )}
 
       {subTab === 'pendencias' && (

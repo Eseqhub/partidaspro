@@ -12,6 +12,7 @@ interface Props {
   players: Player[];
   summary: { balance: number; income: number; expense: number; received: number; pending: number };
   isOwner: boolean;
+  roleLabel?: string | null;
   canManage?: boolean;
   currentUserName?: string;
   onOpenSettings?: () => void;
@@ -28,7 +29,7 @@ const red   = '#ef4444';
 const neon  = '#ccff00';
 
 export const ClubHeader: React.FC<Props> = ({
-  group, players, summary, isOwner, canManage, currentUserName,
+  group, players, summary, isOwner, canManage, currentUserName, roleLabel,
   onOpenSettings, copied, linkLoading, onCopyLink, onNavigate,
 }) => {
   const activeCount  = players.filter(p => p.status === 'Ativo').length;
@@ -44,7 +45,7 @@ export const ClubHeader: React.FC<Props> = ({
   const inlineText = group.rules_text || group.estatuto_regras || '';
 
   // Badge de papel — só mostra para quem gerencia
-  const roleBadge = isOwner ? 'Owner' : canManage ? 'Editor' : null;
+  const roleBadge = roleLabel ?? (isOwner ? 'Organizador' : canManage ? 'Auxiliar' : null);
 
   return (
     <div style={{

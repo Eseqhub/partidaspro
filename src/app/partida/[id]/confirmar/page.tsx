@@ -1,4 +1,5 @@
 'use client';
+import { PushPrompt } from '@/presentation/components/ui/PushPrompt';
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -175,6 +176,13 @@ export default function ConfirmarPresencaPage() {
             {!closed && (me.state === 'out'
               ? <button className={btnPrimary} disabled={busy} onClick={() => toggle(true)}>{busy ? 'Confirmando…' : 'Confirmar presença'}</button>
               : <button className={btnGhost} disabled={busy} onClick={() => toggle(false)}>{busy ? 'Saindo…' : 'Não vou mais (desconfirmar)'}</button>)}
+
+            {match?.group_id && (
+              <div className="mt-6 pt-5 border-t border-white/10">
+                <p className="text-xs text-white/50 mb-3">Receba no celular quando abrir partida, lotar as vagas ou alguém desistir.</p>
+                <PushPrompt groupIds={[match.group_id]} />
+              </div>
+            )}
           </div>
         )}
 

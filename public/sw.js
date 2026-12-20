@@ -1,5 +1,5 @@
 // Service Worker — Partidas Pro PWA
-const CACHE = 'partidas-pro-v3';
+const CACHE = 'partidas-pro-v4';
 
 // ── WEB PUSH ────────────────────────────────────────────────────────────────
 self.addEventListener('push', (event) => {
@@ -9,24 +9,17 @@ self.addEventListener('push', (event) => {
   const title = payload.title || 'Partidas Pro';
   const options = {
     body: payload.body || '',
-    icon: '/icon.svg',
-    badge: '/icon.svg',
+    icon: '/icon-192.png',
+    badge: '/badge-96.png',
     tag: payload.tag || 'match-update',
     renotify: true,
     data: { url: payload.url || '/dashboard' },
     vibrate: [80, 40, 80],
   };
 
-  event.waitUntil((async () => {
-    // Mostra a notificação do sistema. Só evita duplicar se houver uma aba
-    // visível JÁ na página da partida (onde o popup in-app aparece).
-    const clientsArr = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const onMatchPage = clientsArr.some(
-      (c) => c.visibilityState === 'visible' && (c.url.includes('/matches') || c.url.includes('/ao-vivo/')),
-    );
-    if (onMatchPage) return;
-    await self.registration.showNotification(title, options);
-  })());
+  // Sempre mostra a notificação: o iPhone cancela a inscrição de quem recebe
+  // push sem notificação visível, e o Chrome mostra um aviso genérico no lugar.
+  event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener('notificationclick', (event) => {
@@ -41,7 +34,7 @@ self.addEventListener('notificationclick', (event) => {
   })());
 });
 
-const APP_SHELL = ['/', '/dashboard', '/icon.svg'];
+const APP_SHELL = ['/', '/dashboard', '/icon.svg', '/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

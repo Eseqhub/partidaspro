@@ -470,7 +470,7 @@ export default function CreateMatchWizardPage() {
               Ver Dashboard
             </button>
             <button
-              onClick={() => router.push(`/clube/${group?.id}`)}
+              onClick={() => router.push(`/dashboard/${group?.slug}`)}
               className="flex-1 bg-primary text-slate-950 font-black uppercase text-[10px] tracking-widest py-4 hover:bg-primary/90 transition-colors"
             >
               Ir ao Clube
